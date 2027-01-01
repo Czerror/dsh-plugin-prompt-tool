@@ -5,24 +5,23 @@ import type { PromptToolTranslate } from '../../locales.ts'
 import { Button } from '../../ui/Button.tsx'
 import css from './capabilities.module.css'
 
-type Request = BridgeRequestMap['soulKnowledge']
+type Request = BridgeRequestMap['memoryKnowledge']
 
-export function SoulKnowledge({ moduleId, sessionId, t, disabled }: {
+export function MemoryKnowledge({ moduleId, t, disabled }: {
   moduleId: string
-  sessionId: string
   t: PromptToolTranslate
   disabled: boolean
 }): ReactNode {
-  const [state, setState] = useState<BridgeValueMap['soulKnowledge']>()
+  const [state, setState] = useState<BridgeValueMap['memoryKnowledge']>()
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
   const active = useRef(false)
-  const subject = { expectedModuleId: moduleId, sessionId }
+  const subject = { expectedModuleId: moduleId }
   const status: Request = { ...subject, action: 'status' }
 
   async function run(body: Request): Promise<void> {
     setPending(true)
-    const result = await bridgeCall(t, 'soulKnowledge', body, moduleId)
+    const result = await bridgeCall(t, 'memoryKnowledge', body, moduleId)
     if (!active.current) return
     setPending(false)
     if (result.ok) {
@@ -40,7 +39,6 @@ export function SoulKnowledge({ moduleId, sessionId, t, disabled }: {
     return () => { active.current = false }
   }, [])
 
-  if (state && !state.initialized) return null
   return <div className={css.knowledge} aria-busy={pending}>
     {error && <p role="alert">{error}</p>}
     {(state || error) && <Button variant="outline" aria-disabled={disabled || pending} onClick={() => {

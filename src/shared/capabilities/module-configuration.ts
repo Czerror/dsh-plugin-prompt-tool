@@ -1,7 +1,7 @@
 import { ENGINE_PARAM_DEFINITIONS, ENGINE_PARAM_KEYS, type EngineParamKey } from './setting-definitions.ts'
 
 import type { RuleLayer as InjectionPoint } from '../../engine/registry/injection-layers.ts'
-import { CAPABILITY_CATALOG, type CapabilityDeclaration } from './catalog.ts'
+import { CAPABILITY_CATALOG, canonicalCapabilityId, type CapabilityDeclaration } from './catalog.ts'
 export { MODULE_TOOL_NAMES, OFFICIAL_RECIPE_ROWS } from './catalog.ts'
 
 export const fillOnlyTemplate = (row?: string, option?: string) =>
@@ -86,7 +86,8 @@ export function impliedModulesForParams(
       else if (moduleCapability(card)) implied.add(card)
     }
   }
-  for (const id of Object.keys(moduleConfigs ?? {})) {
+  for (const key of Object.keys(moduleConfigs ?? {})) {
+    const id = canonicalCapabilityId(key)
     if (moduleCapability(id) || ENGINE_PARAM_KEYS.some(key => ENGINE_PARAM_DEFINITIONS[key].module?.row === id)) implied.add(id)
   }
   return [...implied]

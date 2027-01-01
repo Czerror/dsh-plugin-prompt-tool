@@ -85,7 +85,7 @@ function uploadFileName(req: IncomingMessage): string {
 }
 
 type TransferRuntime = Pick<BridgeRuntime,
-  'assetSources' | 'refresh' | 'schedulePublication'>
+  'assetSources' | 'refresh' | 'schedulePublication' | 'deps'>
 
 export function transferRoutes(runtime: TransferRuntime) {
   return {
@@ -141,7 +141,7 @@ export function transferRoutes(runtime: TransferRuntime) {
           tx.write(200, { ok: true, value: { preview: true, state: 'ready', summary, sourceDigest, previewRevision, ...(prepared.report === undefined ? {} : { report: prepared.report }) } })
           return
         }
-        const installed = await installModulePackage(userModulesDir(), preview, request.params)
+        const installed = await installModulePackage(userModulesDir(), preview, request.params, { knowledge: runtime.deps.knowledge })
         const publication = await runtime.schedulePublication(installed.id)
         tx.write(200, { ok: true, value: { ...installed, sourceDigest, ...(prepared.report === undefined ? {} : { report: prepared.report }), ...publication } })
       } catch (error) {

@@ -8,11 +8,11 @@ import { createRuleRuntime } from '../../engine/rule-runtime.ts'
 import { RULE_ACTIVITIES, activityRuntimeValue, type RuleActivities } from '../../engine/session-activity.ts'
 import { ensureProgramRoot } from '../../engine/tool-registry-root.ts'
 import { installToolStepAssembly } from '../../engine/tool-step-assembly.ts'
-import { MANIFEST_CHECK_SERVICE, SOUL_SELF_SERVICE } from '../../engine/service-names.ts'
+import { MANIFEST_CHECK_SERVICE, MEMORY_CONTEXT_SERVICE } from '../../engine/service-names.ts'
 import { createTargetQueue } from '../../shared/target-queue.ts'
 import { createGenerationRecoveryState } from '../../host/generation-recovery-state.ts'
 import { createModuleVariableAdapter } from '../module-variable-adapter.ts'
-import type { SoulRuntimeHooks } from '../soul-runtime.ts'
+import type { MemoryRuntimeHooks } from '../memory-runtime.ts'
 import { createAgentRegistrations } from '../capabilities/agent-registrations.ts'
 import type { PreparedAssembly } from '../capabilities/prepare-module.ts'
 import type { AgentPlan } from '../capabilities/check-composition.ts'
@@ -50,24 +50,17 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   const { warn, warnOnce, ruleDiagnostics } = hooks
   const isActive = (agent: Agent) => hooks.isActive(agent) && ctx.fiber.isLive && agent.ctx.fiber.isLive
   const persona = inheritedPersona(ctx, options.personaCapture, warn)
-  const soul = () => ctx.get(SOUL_SELF_SERVICE) as SoulRuntimeHooks | undefined
-  const updateParticipation = (agent: Agent, previous: readonly string[], next: readonly string[]) => {
-    const service = soul()
+  const memory = () => ctx.get(MEMORY_CONTEXT_SERVICE) as MemoryRuntimeHooks | undefined
+  const detachRemoved = (agent: Agent, previous: readonly string[], next: readonly string[]) => {
+    const service = memory()
     if (!service) return
     for (const id of previous) if (!next.includes(id)) service.detached(id, agent)
-    const added = next.filter(id => !previous.includes(id))
-    if (!added.length) return
-    const boundary = typeof agent.session.readonlyView === 'function' ? agent.session.readonlyView().seq - 1
-      : agent.session.snapshotEvents().reduce((max, event) => Math.max(max, event.seq), -1)
-    for (const id of added) {
-      void service.attached(id, agent, boundary).catch(error => warnOnce(`模块参与界线登记失败：${String(error)}`))
-    }
   }
   const variableStore = createModuleVariableAdapter(options.moduleRoot, {
     sessionVariables: options.sessionVariables,
     runtimeValue: (id, key, agent, signal) => key.startsWith('activity.')
       ? activityRuntimeValue(ctx.get(RULE_ACTIVITIES) as RuleActivities | undefined, id, agent.session.id, key)
-      : soul()?.readValue(id, key, agent, signal),
+      : memory()?.readValue(id, key, agent, signal),
   })
   const manifestCheck = ctx.get(MANIFEST_CHECK_SERVICE)
   const recoveryState = createGenerationRecoveryState(join(dirname(options.moduleRoot), 'generation-recovery'))
@@ -88,7 +81,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
     if (current === undefined) return
     if (agent !== undefined && current.agent !== agent) return
     mounts.delete(sessionId)
-    updateParticipation(current.agent, current.moduleIds, [])
+    detachRemoved(current.agent, current.moduleIds, [])
     ruleDiagnostics.invalidateIdentity(current.moduleIds)
     await current.fiber.dispose()
   }
@@ -123,7 +116,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       if (!isActive(agent)) { await root.dispose(); return }
       if (scope === undefined) { await root.dispose(); throw new Error('运行时配装作用域未初始化') }
       let rules: ReturnType<typeof createRuleRuntime>
-      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, manifestCheck, soulReminder: soul()?.reminder, persona: {
+      try { rules = createRuleRuntime(scope, { agent, externalAssembly: true, onOutcome: ruleDiagnostics.record, variableStore, manifestCheck, memoryReminder: memory()?.reminder, persona: {
         inherited: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : persona.section(key, name) },
         suspend: name => { const key = scopeOf(agent.ctx); return key === undefined ? undefined : options.personaCapture?.records(key).find(record => record.name === name)?.suspend() },
       } }) }
@@ -174,7 +167,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       record.prepared = prepared
       record.dependencies = snapshot.dependencies
       record.stamp = snapshot.stamp; record.content = snapshot.content; record.committed = true
-      updateParticipation(agent, previousModuleIds, record.moduleIds)
+      detachRemoved(agent, previousModuleIds, record.moduleIds)
       for (const item of duplicateIdentities) {
         const where = item.channel === 'kind' ? `显式 sourceKind ${JSON.stringify(item.identity)}` : `去重身份 ${JSON.stringify(item.identity)}`
         warnOnce(item.suspectedCopy
@@ -197,21 +190,16 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   function attachToolSteps(knows: (agent: Agent) => boolean, ensureFresh: (agent: Agent) => Promise<void>) {
     return installToolStepAssembly(ctx, {
       knows, ensureFresh,
-      assemble: (context, invoke) => {
-        const ids = [...(currentFor(context.agent!)?.moduleIds ?? [])]
-        const assemble = () => withAgent(context.agent!, async () => {
-          if (JSON.stringify(currentFor(context.agent!)?.moduleIds ?? []) !== JSON.stringify(ids)) throw new Error('记忆授权核验期间装配模块已变化')
-          const current = currentFor(context.agent!)
-          current?.registrations.refreshVisibility()
-          try { current?.rules.prepareAssembly(context) } catch (error) {
-            if (mountRecoveryFailed(error)) await releaseNow(context.agent!.id, context.agent)
-            warn(error)
-          }
-          context.signal?.throwIfAborted()
-          return invoke()
-        })
-        return soul()?.withMemory(ids, context.agent!, context.signal, assemble) ?? assemble()
-      },
+      assemble: (context, invoke) => withAgent(context.agent!, async () => {
+        const current = currentFor(context.agent!)
+        current?.registrations.refreshVisibility()
+        try { current?.rules.prepareAssembly(context) } catch (error) {
+          if (mountRecoveryFailed(error)) await releaseNow(context.agent!.id, context.agent)
+          warn(error)
+        }
+        context.signal?.throwIfAborted()
+        return invoke()
+      }),
       prepareToolSurface: context => currentFor(context.agent!)?.rules.prepareToolSurface(context),
       settlePresentation: (assembly, context) => currentFor(context.agent!)?.rules.settlePresentation(assembly, context) ?? Promise.resolve(assembly),
       settle: (assembly, context) => currentFor(context.agent!)?.rules.settleToolSurface(assembly, context) ?? Promise.resolve(assembly),

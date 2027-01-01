@@ -1,5 +1,5 @@
 import type { RetrievalEvent } from '../engine/retrieval-reference.ts'
-import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
+import { isLegacyDataTool, MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { revisionOf as digest } from './module-write.ts'
 
 type EventData = { id?: string; text?: string; source?: { kind?: string; callId?: string }; content?: Array<{ type: string; text?: string }>; message?: EventData; callId?: string; name?: string; arguments?: string; toolCallId?: string }
@@ -33,34 +33,10 @@ function visibleMessage(event: RetrievalEvent, calls: ToolCalls, legacyUserText 
   if (event.type === 'assistant/message' && message.source?.kind !== 'model') return
   if (event.type === 'tool/result') {
     const name = calls.get(callIdOf(message) ?? '')
-    if (name === undefined || DERIVED_HISTORY_TOOLS.has(name)) return
+    if (name === undefined || DERIVED_HISTORY_TOOLS.has(name) || isLegacyDataTool(name)) return
   }
   if (event.type === 'user/message' && message.source?.kind === 'user') return message
   if (message.content?.some(textBlock) ?? (legacyUserText && typeof message.text === 'string')) return message
-}
-
-export function publicEventSequences(events: readonly RetrievalEvent[], start = 0, selected?: ReadonlySet<number>) {
-  const calls: ToolCalls = new Map()
-  if (start > 0) {
-    const missing = new Set<string>()
-    for (let i = start; i < events.length; i++) {
-      const event = events[i]!
-      if (event.type === 'tool/result') missing.add(callIdOf(eventData(event).message ?? {}) ?? '')
-    }
-    for (let i = start - 1; i >= 0 && missing.size; i--) {
-      const event = events[i]!
-      if (event.type !== 'tool/call') continue
-      const { callId, name } = eventData(event)
-      if (typeof callId === 'string' && typeof name === 'string' && missing.delete(callId)) calls.set(callId, name)
-    }
-  }
-  const visible = new Set<number>()
-  for (let i = start; i < events.length; i++) {
-    const event = events[i]!
-    if (selected && event.type !== 'tool/call' && !selected.has(event.seq)) continue
-    if (visibleMessage(event, calls)) visible.add(event.seq)
-  }
-  return visible
 }
 
 export interface ProjectedEvent { event: RetrievalEvent; content: string; revision?: string }

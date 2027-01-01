@@ -98,7 +98,7 @@ const drivers: Record<string, () => Promise<EngineModule>> = {
   'tool-git-bash': () => import('../../engine/tool-git-bash.ts'),
   'instruction-hint': () => import('../../engine/instruction-hint.ts'),
   'generation-recovery': () => import('../../engine/generation-recovery.ts'),
-  'soul-maintenance': () => import('../../engine/soul-maintenance.ts'),
+  'memory-maintenance': () => import('../../engine/memory-maintenance.ts'),
 }
 
 export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {

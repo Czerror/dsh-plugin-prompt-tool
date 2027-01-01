@@ -20,15 +20,15 @@ export function createManifestPredicate(options: Fields = {}, context: Condition
   return predicate
 }
 
-export function createSoulPredicate(options: Fields = {}, context: ConditionContext = {}) {
-  if (Object.keys(options).some(key => key !== 'pending') || options.pending !== true) throw new TypeError('predicates: soul requires pending: true')
+export function createMemoryPredicate(options: Fields = {}, context: ConditionContext = {}) {
+  if (Object.keys(options).some(key => key !== 'pending') || options.pending !== true) throw new TypeError('predicates: memory requires pending: true')
   const predicate: Predicate = (payload: ConditionInput) => {
-    predicate.soulReminders = []
-    if (typeof context.soulReminder?.read !== 'function' || !context.moduleId) return UNAVAILABLE
-    const fact = context.soulReminder.read(context.moduleId, agentOf(payload))
-    if (fact?.due === true) predicate.soulReminders = [{ ...fact, predicate, moduleId: context.moduleId }]
+    predicate.memoryReminders = []
+    if (typeof context.memoryReminder?.read !== 'function' || !context.moduleId) return UNAVAILABLE
+    const fact = context.memoryReminder.read(context.moduleId, agentOf(payload))
+    if (fact?.due === true) predicate.memoryReminders = [{ ...fact, predicate, moduleId: context.moduleId }]
     return typeof fact?.due === 'boolean' ? fact.due : UNAVAILABLE
   }
-  predicate.kind = 'soul'
+  predicate.kind = 'memory'
   return predicate
 }

@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
-import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
-import { soulPermissionValue, type RuleAction, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
+import { BUILTIN_ACTIVITY_STATES, canonicalActivityId } from '../../../shared/session-activities.ts'
+import type { RuleAction, RuleCondition, RuleNode } from '../../../shared/rules.ts'
 import type { RuleEntry } from '../../data/rule-drafts.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { FormField } from '../../ui/FormField.tsx'
@@ -9,7 +9,7 @@ import { Switch } from '../../ui/Switch.tsx'
 import { TagInput } from '../../ui/TagInput.tsx'
 import { TextInput } from '../../ui/TextInput.tsx'
 import { isActionNode, isBranchNode, nodeList } from './rule-steps.ts'
-import { permissionLabel, permissionOptions, ruleFieldOptions, triggerLabel } from './rule-labels.ts'
+import { ruleFieldOptions, triggerLabel } from './rule-labels.ts'
 import css from './rules.module.css'
 import ui from '../../ui/controls.module.css'
 
@@ -45,25 +45,6 @@ function input<T extends Fields>(props: Props<T>, key: string, hint?: string, la
   </FormField>
 }
 
-export function SoulPermissionFields(props: Props<RuleAction>): ReactNode {
-  const { t, value } = props
-  return <div className={css.fields}>
-    <p className={ui.configFieldHint}>{t('activity.permissionHint')}</p>
-    {Object.entries(permissionOptions).map(([key, choices]) => {
-      const current = soulPermissionValue(value, key)
-      const options = [{ value: '', label: t('activity.unset') }, ...choices.map(item => ({
-        value: String(item), label: permissionLabel(t, item),
-      }))]
-      return select(props, key, String(current ?? ''), options, next => {
-        patch(props, {
-          ...(key === 'assist' ? { autoAssist: undefined } : {}),
-          [key]: choices.find(choice => String(choice) === next),
-        })
-      })
-    })}
-  </div>
-}
-
 function strings(value: unknown): string[] {
   return typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
 }
@@ -94,7 +75,7 @@ function moduleActivities(entries: readonly RuleEntry[]) {
         collect(nodeList(item.then))
         collect(nodeList(item.else))
       } else if (isActionNode(item) && item.kind === 'activity' && item.operation !== 'clear' && typeof item.activityId === 'string'
-        && item.activityId && !Object.hasOwn(BUILTIN_ACTIVITY_STATES, item.activityId)) {
+        && item.activityId && !Object.hasOwn(BUILTIN_ACTIVITY_STATES, canonicalActivityId(item.activityId))) {
         const states = activities.get(item.activityId) ?? new Set<string>()
         if (typeof item.state === 'string') states.add(item.state)
         activities.set(item.activityId, states)
@@ -113,7 +94,7 @@ export function ActivityConditionFields(props: ActivityProps<RuleCondition> & { 
   const source = value.moduleId
   const local = !source || source === '*' || source === props.moduleId
   const activities = useMemo(() => moduleActivities(local ? props.entries : []), [local, props.entries])
-  const ids = strings(value.activityId)
+  const ids = strings(value.activityId).map(canonicalActivityId)
   const states = new Set<string>()
   const options: MenuSelectOption[] = []
   for (const [id, available] of Object.entries(BUILTIN_ACTIVITY_STATES)) {
@@ -127,7 +108,7 @@ export function ActivityConditionFields(props: ActivityProps<RuleCondition> & { 
   }
   const update = (field: string, next: string[]) => patch(props, { [field]: next.length > 1 ? next : next[0] })
   function tags(key: 'activityId' | 'state', available: MenuSelectOption[]) {
-    const selected = strings(value[key])
+    const selected = key === 'activityId' ? ids : strings(value[key])
     const label = t(key === 'activityId' ? 'activity.pick' : 'activity.pickState')
     return <div className={css.inspectorFields}>
       <TagInput label={triggerLabel(t, key)} value={selected} disabled={disabled} placeholder={t('activity.custom')}

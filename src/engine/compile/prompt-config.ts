@@ -70,7 +70,7 @@ export interface PromptMessage {
   id?: string
   role?: string
   content?: readonly unknown[]
-  source?: { kind?: string; plugin?: string; requestedRole?: string; soulReminder?: unknown }
+  source?: { kind?: string; plugin?: string; requestedRole?: string; memoryReminder?: unknown }
 }
 
 export interface PromptDecision { kind: string; messages?: PromptMessage[] }
@@ -102,6 +102,7 @@ export interface PromptConfig extends Record<string, unknown> {
   sequence?: number
   role: string
   fill?: string
+  legacyMemoryFill?: boolean
   position: string
   dedupe: string
   promotion: string

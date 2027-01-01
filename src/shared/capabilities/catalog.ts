@@ -7,8 +7,27 @@ export { TOOL_PRESENTATION_MODES }
 export const MODULE_TOOL_NAMES = {
   import: 'module_import', rulesRead: 'read_rules', rulesEdit: 'edit_rules',
   fileRead: 'module_read', fileAppend: 'module_append', manifest: 'module_manifest', variables: 'manage_variables',
-  soulLedger: 'soul_ledger', soulState: 'manage_soul', search: 'search_sources', open: 'open_reference',
+  dataRead: 'read_data', dataWrite: 'write_data', search: 'search_sources', open: 'open_reference',
 } as const
+
+export const DATA_READ_ACTIONS = ['list', 'recall', 'resume', 'detail', 'status', 'check', 'pending', 'get', 'read'] as const
+export const DATA_WRITE_ACTIONS = ['append', 'close', 'learn', 'consolidate', 'assist', 'set', 'delete'] as const
+
+export const DATA_TOOLS = [MODULE_TOOL_NAMES.dataRead, MODULE_TOOL_NAMES.dataWrite] as const
+
+export function isLegacyDataTool(name: string) {
+  return name === 'soul_ledger' || name === 'manage_soul'
+}
+
+export function normalizeDataTools(names: Set<string> | undefined, field: 'allow' | 'deny') {
+  if (!names) return
+  const ledger = names.delete('soul_ledger')
+  const manage = names.delete('manage_soul')
+  if (!ledger && !manage) return names
+  if (ledger !== manage && field === 'allow') throw new TypeError('旧工具单独列入 allow 无法按读写拆分，请改用 read_data 或 write_data')
+  for (const name of DATA_TOOLS) names.add(name)
+  return names
+}
 
 export type CapabilityMode = 'ensure' | 'inherit' | 'override' | 'disable'
 
@@ -90,13 +109,13 @@ export const CAPABILITY_CATALOG: readonly CapabilityDefinition[] = [
   moduleService('module-files', '模块文件', 'module-file-tools', [MODULE_TOOL_NAMES.fileRead, MODULE_TOOL_NAMES.fileAppend]),
   moduleService('module-manifest', '模块清单', 'module-manifest-tools', [MODULE_TOOL_NAMES.manifest]),
   moduleService('module-variables', '模块变量', 'module-variable-tools', [MODULE_TOOL_NAMES.variables]),
-  moduleService('soul-ledger', '记忆账本', 'soul-ledger', [MODULE_TOOL_NAMES.soulLedger, MODULE_TOOL_NAMES.soulState]),
+  moduleService('module-data', '模块数据', 'module-data', [...DATA_TOOLS]),
   moduleService('retrieval', '模块检索', 'retrieval', [MODULE_TOOL_NAMES.search, MODULE_TOOL_NAMES.open], ['paths', 'sessions', 'synonymsFile'], false),
   plugin('instruction-hint', '指令提示', 'instruction-hint', [], [...instructionOptions.keys()], false),
   plugin('generation-recovery', '生成恢复', 'generation-recovery', [],
     ['textRepeatChars', 'reasoningRepeatChars', 'silentReasoningChars', 'lineRepeatChars', 'crossCallRepeatChars',
       'recoverEmpty', 'mainRecoveryLimit', 'subagentRecoveryLimit', 'maintenanceCompression', 'maxCycleChars'], false),
-  plugin('soul-maintenance', '记忆维护', 'soul-maintenance', [],
+  plugin('memory-maintenance', '记忆维护', 'memory-maintenance', [],
     ['intervalMs', 'wake', 'budgetBytes', 'assistedInputTarget', 'assistedOutputTokens', 'assistedTimeoutMs', 'pressureThresholds'], false),
 ]
 
@@ -104,7 +123,17 @@ const byUse = indexDefinitions('能力', CAPABILITY_CATALOG.map(row => [row.use,
 const legacy = indexDefinitions('旧版能力', CAPABILITY_CATALOG.flatMap(row =>
   row.legacy === undefined ? [] : [[row.legacy, row] as const]))
 Object.freeze(CAPABILITY_CATALOG)
-export const byLegacy = Object.freeze({ get: (id: string) => legacy[id] })
+export function canonicalCapabilityId(id: string): string {
+  if (id === 'soul-ledger') return 'module-data'
+  if (id === 'soul-maintenance') return 'memory-maintenance'
+  return id
+}
+
+function canonicalUse(use: string) {
+  return use.startsWith('plugin.') ? 'plugin.' + canonicalCapabilityId(use.slice(7)) : use
+}
+
+export const byLegacy = Object.freeze({ get: (id: string) => legacy[canonicalCapabilityId(id)] })
 
 export const OFFICIAL_RECIPE_ROWS: readonly string[] = Object.freeze(['filesystem-editor', 'persistent-shell-posix', 'tool-bash-disabled'])
 
@@ -117,7 +146,7 @@ export function moduleDefaults(id: string): Record<string, unknown> | undefined 
   switch (id) {
     case 'generation-recovery':
       return enabledDefaults(id, ['audience', 'textRepeatChars', 'reasoningRepeatChars', 'maxCycleChars'])
-    case 'soul-maintenance':
+    case 'memory-maintenance':
       return enabledDefaults(id, ['intervalMs', 'wake', 'audience', 'budgetBytes'])
     case 'retrieval':
       return enabledDefaults(id, ['paths', 'sessions'])
@@ -170,12 +199,17 @@ export function parseCapabilityDeclarations(value: unknown, modules: unknown,
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new TypeError('capabilities 必须是数组')
   const occupied = new Set<string>()
-  return value.map((item, index) => {
+  return value.map((raw, index) => {
     const label = 'capabilities[' + index + ']'
-    if (!record(item) || typeof item.use !== 'string') throw new TypeError(label + ' 缺少 use')
-    const definition = byUse[item.use]
+    if (!record(raw) || typeof raw.use !== 'string') throw new TypeError(label + ' 缺少 use')
+    const use = canonicalUse(raw.use)
+    const item = use === 'plugin.module-data' && Array.isArray(raw.tools) && raw.tools.length === 2
+      && raw.tools.includes('soul_ledger') && raw.tools.includes('manage_soul')
+      ? { ...raw, use, tools: [...DATA_TOOLS] }
+      : use === raw.use ? raw : { ...raw, use }
+    const definition = byUse[use]
     if (!definition) throw new TypeError(label + ' 未知能力 ' + item.use)
-    if (definition.legacy && Array.isArray(modules) && modules.some(name => typeof name === 'string' && name.trim() === definition.legacy)) {
+    if (definition.legacy && Array.isArray(modules) && modules.some(name => typeof name === 'string' && canonicalCapabilityId(name.trim()) === definition.legacy)) {
       throw new TypeError(describe('capability.legacyConflict', { field: label, detail: definition.legacy }))
     }
     for (const key of Object.keys(item)) if (!['use', 'mode', 'audience', 'tools', 'with'].includes(key)) {
@@ -193,7 +227,7 @@ export function parseCapabilityDeclarations(value: unknown, modules: unknown,
     if (item.with !== undefined) {
       if (!record(item.with)) throw new TypeError(label + '.with 必须是对象')
       for (const [key, option] of Object.entries(item.with)) {
-        const legacyLimit = definition.legacy === 'soul-maintenance' && Object.hasOwn(legacyAssistedLimits, key)
+        const legacyLimit = definition.legacy === 'memory-maintenance' && Object.hasOwn(legacyAssistedLimits, key)
         if ((!legacyLimit && !definition.options.includes(key)) || mode === 'disable' || mode === 'inherit') throw new TypeError(describe('capability.unsupportedOption', { field: label, detail: key }))
         const field = definition.legacy && pluginContracts[definition.legacy]?.fields[key]
         if (field) {
@@ -228,7 +262,7 @@ export function parseCapabilityDeclarations(value: unknown, modules: unknown,
 }
 
 export function capabilityDefinition(use: string): CapabilityDefinition {
-  const definition = byUse[use]
+  const definition = byUse[canonicalUse(use)]
   if (!definition) throw new TypeError('未知能力 ' + use)
   return definition
 }

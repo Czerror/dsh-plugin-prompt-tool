@@ -3,8 +3,9 @@ import { basename, join } from 'node:path'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/catalog.ts'
 import { assertNoModuleLinks } from './module-install.ts'
 
-const ledgerPath = 'data/soul-ledger.jsonl'
-export const SOUL_LEDGER_METADATA_PATH = 'data/.soul-ledger.json'
+const ledgerPaths = ['data/ledger.jsonl', 'data/soul-ledger.jsonl'] as const
+export const ledgerMetadataPath = (path: string) => path === ledgerPaths[0] ? 'data/.ledger.json' : 'data/.soul-ledger.json'
+const metadataPaths = ledgerPaths.map(ledgerMetadataPath)
 const retiredPaths = ['data/02-soul.jsonl', 'data/02-墨.jsonl', 'data/.soul-ledger-v2.json', 'data/.soul/self.md', 'data/general', 'data/projects']
 
 export function isRetiredMemoryPath(path: string): boolean {
@@ -13,39 +14,42 @@ export function isRetiredMemoryPath(path: string): boolean {
 }
 
 export function isProtectedDataPath(path: string): boolean {
-  return path.toLowerCase() === ledgerPath
+  return ledgerPaths.some(file => path.toLowerCase() === file)
 }
 
 function assertResourceParent(path: string): void {
   if (isRetiredMemoryPath(path)) throw new Error('旧记忆路径已停用，请离线备份并自行迁移')
   const key = path.toLowerCase()
-  if (key.startsWith(ledgerPath + '/') || key.startsWith(SOUL_LEDGER_METADATA_PATH + '/')) throw new Error('账本文件不能作为目录使用')
+  if ([...ledgerPaths, ...metadataPaths].some(file => key.startsWith(file + '/'))) throw new Error('账本文件不能作为目录使用')
+}
+
+export function isPrivateModulePath(path: string): boolean {
+  const key = path.replaceAll('\\', '/').toLowerCase()
+  return isProtectedDataPath(key) || isRetiredMemoryPath(key) || metadataPaths.some(file => key === file) || /^data\/\.(?:memory|soul)(?:\/|$)/.test(key)
 }
 
 export function assertWritableModulePath(path: string): void {
   assertResourceParent(path)
-  const key = path.toLowerCase()
-  if (key === SOUL_LEDGER_METADATA_PATH || key === 'data/.soul' || key.startsWith('data/.soul/')) throw new Error('记忆私有数据由宿主管理，不能使用通用文件接口写入')
-  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.soulLedger} 追加，不能使用通用文件接口`)
+  if (isProtectedDataPath(path)) throw new Error(`账本只能通过 ${MODULE_TOOL_NAMES.dataWrite} 追加，不能使用通用文件接口`)
+  if (isPrivateModulePath(path)) throw new Error('记忆私有数据由宿主管理，不能使用通用文件接口写入')
 }
 
 export function isTimelineSource(path: string): boolean {
-  return basename(path) === basename(ledgerPath)
+  return ledgerPaths.some(file => basename(path) === basename(file))
 }
 
 export function resolveLedgerPath(dir: string): string {
   assertNoModuleLinks(join(dir, 'data'))
-  const stat = lstatSync(join(dir, ledgerPath), { throwIfNoEntry: false })
-  if (stat && !stat.isFile()) throw new Error('账本路径包含链接或不是普通文件：' + ledgerPath)
-  return ledgerPath
+  const existing = ledgerPaths.filter(file => {
+    const stat = lstatSync(join(dir, file), { throwIfNoEntry: false })
+    if (stat && !stat.isFile()) throw new Error('账本路径包含链接或不是普通文件：' + file)
+    return !!stat
+  })
+  if (existing.length > 1) throw new Error('模块同时存在新旧账本，请先核对数据')
+  return existing[0] ?? ledgerPaths[0]
 }
 
 export function declaredResourcePath(dir: string, path: string): string {
   assertResourceParent(path)
   return isProtectedDataPath(path) ? resolveLedgerPath(dir) : path
-}
-
-export function importResourcePath(_dir: string, path: string): string {
-  assertWritableModulePath(path)
-  return path
 }

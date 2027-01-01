@@ -10,7 +10,7 @@ import type { ModuleActions, ModuleActionResult } from '../../data/module-action
 import { previewAsset, commitAsset } from '../../data/asset-import.ts'
 import { poolDirty } from '../../data/workspace-drafts.ts'
 import { invalidateImportedTools } from '../../data/tools-editor.ts'
-import type { DraftsPort, HostApiPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
+import type { DraftsPort, ModuleActionsPort, ModuleFactsPort, NoticePort } from '../../data/store-ports.ts'
 import { capabilityLabel, type PromptToolTranslate } from '../../locales.ts'
 import { OFFICIAL_RECIPE_ROWS } from '../../../shared/capabilities/module-configuration.ts'
 import type { ModuleSummary } from '../../../shared/bridge-contract.ts'
@@ -134,7 +134,7 @@ const ModelRuleWarning = memo(function ModelRuleWarning({ store, t, moduleId, id
 })
 
 export const ModulePickerCards = memo(function ModulePickerCards(props: {
-  store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort & HostApiPort
+  store: ModuleActionsPort & ModuleFactsPort & NoticePort & DraftsPort
   t: PromptToolTranslate
   open: boolean
   query: string
@@ -266,11 +266,11 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     } finally { creatingRef.current = false; setCreating(false) }
   }
 
-  const setModuleEnabled = async (id: string, enabled: boolean, sessionId?: string): Promise<void> => {
+  const setModuleEnabled = async (id: string, enabled: boolean): Promise<void> => {
     const { busy, refreshFailed } = getEnableState()
     if (busy || refreshFailed) return
     const action = document.activeElement
-    const res = await store.moduleActions.enable(id, enabled, sessionId)
+    const res = await store.moduleActions.enable(id, enabled)
     if (res.ok && !res.refreshError && !res.publication?.pending) {
       store.showNotice('ok', t(enabled ? 'moduleSwitcher.notice.enabled' : 'moduleSwitcher.notice.disabled', { id }))
     }
@@ -363,7 +363,7 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
     const rules = draft?.loaded ? draft.entries.filter(entry => !entry.deleted) : undefined
     const name = module.name || module.id
     const enabled = module.enabled === true
-    const ledger = module.facts?.effectiveModules?.includes('soul-ledger')
+    const memory = module.facts?.effectiveModules?.includes('module-data')
     const current = props.scope === `module:${module.id}`
     const blocked = isBlocked(module)
     const renameDisabled = !canRename(module)
@@ -389,8 +389,8 @@ export const ModulePickerCards = memo(function ModulePickerCards(props: {
           </button>
           <div className={css.switchLabel}>
             <Switch checked={enabled} disabled={(!enabled && blocked) || enableState.busy || enableState.refreshFailed}
-              label={t('rules.moduleSwitchLabel', { name })} hint={!enabled && ledger ? t('knowledge.shared') : undefined}
-              onChange={next => void setModuleEnabled(module.id, next, next && ledger ? store.api.currentSessionId() : undefined)} />
+              label={t('rules.moduleSwitchLabel', { name })} hint={!enabled && memory ? t('knowledge.shared') : undefined}
+              onChange={next => void setModuleEnabled(module.id, next)} />
           </div>
         </div>
         {blocked && <p className={css.warning}>{module.broken ?? t('moduleSwitcher.card.blocked.hint')}</p>}

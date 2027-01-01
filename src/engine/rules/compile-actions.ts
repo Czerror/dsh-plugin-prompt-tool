@@ -11,16 +11,15 @@ import { INJECT_CONFIG_FIELDS, INJECTION_CHANNELS } from '../schema.ts'
 import { stripDeclaredRefs } from '../interpolate.ts'
 import { validateConfig } from '../shared.ts'
 import { WATERFALL_POSITIONS } from '../trigger.ts'
-import { permissionFields } from '../soul-permissions.ts'
-import { isEventInjection, soulPermissionValue } from '../../shared/rules.ts'
+import { isEventInjection, memoryFill } from '../../shared/rules.ts'
 import { eventExecution, injectionExecution, DEFAULT_INJECTION_LAYER } from '../compile/execution-point.ts'
 import { conjunction, expandActions } from '../branch.ts'
 import { record } from '../registry/definitions.ts'
 import { hostControlDescriptor } from '../host-control-catalog.ts'
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
-const hasSoulCondition = (node: unknown): boolean => node !== null && typeof node === 'object'
-  && (Object.hasOwn(node, 'soul') || Object.values(node).some(hasSoulCondition))
+const hasMemoryCondition = (node: unknown): boolean => node !== null && typeof node === 'object'
+  && (Object.hasOwn(node, 'memory') || Object.hasOwn(node, 'soul') || Object.values(node).some(hasMemoryCondition))
 
 const PREPEND_RETIRED = '`prepend` 已取消 — 它是未文档化的注册后门（executor 直读 config.prepend），作用只有「注册到最外层」一档：非 inject-text 动作改用 `waterfallPosition: outermost`；`inject-text` 不接受该字段，没有等价写法'
 
@@ -30,7 +29,8 @@ export function injectionConfigSpec(rule: {id: string; layer?: string}, action: 
   const config = { ...action.config, id: action.config.id ?? `rule:${encodeURIComponent(rule.id)}:${encodeURIComponent(action.id)}`, layer: action.config.layer ?? rule.layer ?? DEFAULT_INJECTION_LAYER } as InjectionConfigSpec
   const variables = record(options.variables) ? options.variables : {}
   if (options.variablesEnabled === false) {
-    if (config.strategy === 'placeholder' && (config.fill === 'soul-self' || config.fill === 'soul-self-changes')) return config
+    const fill = typeof config.fill === 'string' ? memoryFill(config.fill) : undefined
+    if (config.strategy === 'placeholder' && (fill === 'memory-context' || fill === 'memory-context-changes')) return config
     const keys = new Set(Object.keys(variables))
     const strip = (text: string) => stripDeclaredRefs(text, keys)
     if (config.text !== undefined) config.text = strip(config.text)
@@ -92,7 +92,7 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     }, `rule ${spec.id}.else`)),
   ]
   const actionIds = new Set()
-  const actions = expanded.map(({ node: source, conditions, bypass, branchPath }, actionIndex) => {
+  const actions = expanded.filter(({ node }) => node?.kind !== 'soul-permissions').map(({ node: source, conditions, bypass, branchPath }, actionIndex) => {
     if (!record(source) || !nonempty(source.id)) throw new TypeError(`rule ${spec.id}: action id must be non-empty`)
     if (actionIds.has(source.id)) throw new TypeError(`rule ${spec.id}: duplicate action id ${source.id}`)
     actionIds.add(source.id)
@@ -111,16 +111,8 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     const action: Action = { ...source, id: source.id, kind: source.kind }
     const injectEvent = isEventInjection(action.kind)
     if (injectEvent) action.maxPerTurn = eventLimit(action)
-    if (action.kind === 'soul-permissions') {
-      for (const field of ['memory', 'evidence']) {
-        if (action[field] !== undefined) action[field] = soulPermissionValue(action, field)
-      }
-    }
-    const retiredAuto = action.kind === 'soul-permissions' && Object.hasOwn(action, 'autoAssist')
-    if (retiredAuto) {
-      if (typeof action.autoAssist !== 'boolean') throw new TypeError('非法 Soul 权限：autoAssist')
-      action.assist = soulPermissionValue(action, 'assist')
-      delete action.autoAssist
+    if ((action.kind === 'auxiliary-prompt' || action.kind === 'auxiliary-dispatch') && action.task === 'soul-continuity-organize') {
+      action.task = 'memory-organize'
     }
     const retiredPersonaInstructions = action.kind === 'persona' && Object.hasOwn(action, 'instructionsMaxBytes')
     if (retiredPersonaInstructions) {
@@ -130,8 +122,8 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
       action.config = injectionConfigSpec(spec, action, options) as PromptConfig
     }
     const untrackedDelivery = injectEvent || action.kind === 'inject-text' && !['pre-step', 'runtime-context'].includes(action.config!.layer)
-    if (untrackedDelivery && (hasSoulCondition(ruleIf) || conditions.some(hasSoulCondition))) {
-      throw new TypeError('soul reminder conditions support only pre-step or runtime-context delivery')
+    if (untrackedDelivery && (hasMemoryCondition(ruleIf) || conditions.some(hasMemoryCondition))) {
+      throw new TypeError('memory reminder conditions support only pre-step or runtime-context delivery')
     }
     const execution = ruleActionExecution(action)
     normalizeActionGates(action, execution)
@@ -157,8 +149,6 @@ export function compileActions(spec: RuleDefinition, sequence: number, options: 
     if (action.kind === 'inject-text') {
       validateActionOptions(action)
       pendingConfigs.push({ action, source: action.config!, sequence: channelOrder, ruleId: spec.id, actionIndex })
-    } else if (retiredAuto && !permissionFields.some(field => action[field] !== undefined)) {
-      validateActionOptions(action)
     } else {
       if (action.kind === 'request-retry' && action.templateFile !== undefined) {
         action.text = retryTextOf(action, 'prompt-actions', options.promptConfigOptions)

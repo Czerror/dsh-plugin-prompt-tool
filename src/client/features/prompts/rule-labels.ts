@@ -1,16 +1,5 @@
-import { SOUL_READ_LEVELS as access } from '../../../shared/rules.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
 import { TRIGGERS_ZH } from '../../locales-triggers.ts'
-
-const switches = [true, false] as const
-export const permissionOptions = {
-  overview: switches, memory: access, evidence: access, append: switches, revise: switches,
-  consolidate: switches, assist: switches, learn: ['deny', 'candidate', 'allow'],
-} as const
-
-export function permissionLabel(t: PromptToolTranslate, value: typeof permissionOptions[keyof typeof permissionOptions][number]): string {
-  return t(`activity.${value === true ? 'allow' : value === false ? 'deny' : value}`)
-}
 
 export function triggerLabel(t: PromptToolTranslate, name: string, kind?: 'condition' | 'action'): string {
   if (kind === 'action' && name === 'activity') return t('activity.write')

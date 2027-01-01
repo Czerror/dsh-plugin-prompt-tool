@@ -10,7 +10,7 @@ import { directoryVersionOf } from './preview-revision.ts'
 import { MAX_DATA_FILE_BYTES } from './module-files.ts'
 import { readModuleManifest } from './module-manifest.ts'
 import { resolveModuleReadPath } from './module-file-path.ts'
-import { importResourcePath } from './capability-resources.ts'
+import { assertWritableModulePath } from './capability-resources.ts'
 
 export interface ModuleDataImportRequest {
   moduleId: string
@@ -48,7 +48,8 @@ function prepare(moduleDir: string, input: ModuleDataImportRequest, bindingRevis
   if (selected.length > MAX_ASSET_FILES) throw new Error('来源文件超过数量上限')
   const files = selected.map(({ source: path, path: destination, kind }) => {
     assertSafeRelativePath(path)
-    const targetPath = importResourcePath(dir, assertSafeRelativePath(destination))
+    const targetPath = assertSafeRelativePath(destination)
+    assertWritableModulePath(targetPath)
     const key = targetPath.normalize('NFC').toLowerCase()
     if (seen.has(key)) throw new Error('重复或冲突的目标路径：' + targetPath)
     seen.add(key)

@@ -20,7 +20,6 @@ import { instantiateCompiledRules, rebindConditions } from '../rule-spec.ts'
 import { bindResultTextDependencies } from '../result-text.ts'
 import { subagentParamsStatus } from '../subagent-params.ts'
 import { bindAuxiliaryDispatch } from '../auxiliary-dispatch.ts'
-import { bindSoulPermissions } from '../soul-permissions.ts'
 import { promotionSubscriptions } from '../../internal/promotion-subscriptions.ts'
 
 export interface BindingOptions extends MountRuleSourcesOptions {
@@ -155,11 +154,6 @@ export function bindRule(ctx: Context, { moduleId, ruleIndex, rule: input }: Rul
       if (stages.includes('auxiliary-dispatch')) {
         if (!options.agent) throw new TypeError('辅助模型规则需要实际会话')
         releases.push(bindAuxiliaryDispatch(options.agent, entry))
-        continue
-      }
-      if (stages.includes('soul-permissions')) {
-        if (!options.agent) throw new TypeError('Soul 权限需要实际会话')
-        releases.push(bindSoulPermissions(options.agent, entry))
         continue
       }
       if (stages.includes('persona')) { binding.personas.push(entry); continue }

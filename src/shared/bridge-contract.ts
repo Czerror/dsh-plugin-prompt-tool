@@ -34,7 +34,7 @@ export const BRIDGE_ENDPOINTS = {
   paramOverrides: '/param-overrides',
   rules: '/rules',
   moduleVariables: '/module-variables',
-  soulKnowledge: '/soul-knowledge',
+  memoryKnowledge: '/memory-knowledge',
   customTools: '/custom-tools',
   importModulePackage: '/import-module-package',
   assetUpload: '/asset-upload',
@@ -74,7 +74,7 @@ export const BRIDGE_SUBJECT_POLICY = {
   paramOverrides: 'optional',
   rules: 'required',
   moduleVariables: 'required',
-  soulKnowledge: 'required',
+  memoryKnowledge: 'required',
   customTools: 'required',
   importModulePackage: 'none',
   assetUpload: 'none',
@@ -144,10 +144,10 @@ export interface BridgeRequestMap {
   paramOverrides: { overrides?: Record<string, unknown>; promptConfigs?: unknown[]; rebuild?: boolean; expectedModuleId?: string; refreshOnly?: boolean }
   rules: RulesRequest
   moduleVariables: ModuleVariablesRequest
-  soulKnowledge: (
+  memoryKnowledge: (
     | { action: 'status' }
     | { action: 'enable' | 'disable'; expectedRevision: string }
-  ) & { expectedModuleId: string; sessionId: string }
+  ) & { expectedModuleId: string }
   customTools: { customTools?: unknown[]; expectedModuleId?: string; expectedRevision?: string; refreshOnly?: boolean } | undefined
   importModulePackage: BridgeAssetImportRequest
   assetUpload: undefined
@@ -158,7 +158,7 @@ export interface BridgeRequestMap {
   moduleDuplicate: { id: string; refreshOnly?: boolean }
   moduleOpen: { id: string }
   moduleName: { name?: string; expectedRevision?: string; expectedModuleId?: string; refreshOnly?: boolean }
-  moduleEnable: { id: string; enabled: boolean; refreshOnly?: false; sessionId?: string } | { refreshOnly: true; id?: never; enabled?: never; sessionId?: never }
+  moduleEnable: { id: string; enabled: boolean; refreshOnly?: false } | { refreshOnly: true; id?: never; enabled?: never }
   moduleConfigOrder: { moduleId?: string; refreshOnly?: boolean; entries?: never; expectedRevision?: never; move?: never }
     | { moduleId?: string; entries: ModuleConfigIdentity[]; expectedRevision: string; refreshOnly?: false; move?: never }
     | { move: ModuleConfigMove; expectedRevision: string; entries?: never; moduleId?: never; refreshOnly?: never } | undefined
@@ -363,7 +363,7 @@ export interface BridgeValueMap {
   paramOverrides: { overrides?: Record<string, unknown>; effective?: Record<string, unknown>; promptConfigs?: unknown[] } & PublicationFields
   rules: RulesSnapshot | CompactRulesSnapshot
   moduleVariables: ModuleVariablesSnapshot
-  soulKnowledge: { revision: string; initialized: boolean; enabled: boolean }
+  memoryKnowledge: { revision: string; enabled: boolean }
   customTools: { customTools: unknown[]; revision: string } & PublicationFields
   importModulePackage: {
     id?: string

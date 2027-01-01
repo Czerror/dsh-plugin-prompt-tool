@@ -18,7 +18,7 @@ import ui from '../../ui/controls.module.css'
 import { RemoveButton, StepAdd, type StepCreation } from './RuleStepCard.tsx'
 import { RuleConditionFields, RuleParameterFields, cleared, removeConditionDraft } from './RuleFields.tsx'
 import { AssemblyFields, MessageFilterFields, VisibilityFields } from './RuleSurfaceFields.tsx'
-import { ActivityActionFields, SoulPermissionFields } from './ActivityFields.tsx'
+import { ActivityActionFields } from './ActivityFields.tsx'
 import { ModulePersonaCard } from './ModulePersonaCard.tsx'
 import { TriggerJsonField, asTriggerRecord } from './RuleJsonField.tsx'
 import { hostCapabilityLabel, triggerLabel } from './rule-labels.ts'
@@ -128,7 +128,7 @@ function LibraryProperties({ t, item, targets, disabled, onAdd, onPreview }: {
   const options = targets.map(option => ({ value: option.id, label: option.label }))
   const detail = item.kind === 'branch' ? undefined : item.kind === 'condition'
     ? conditionSummary(t, item.example as RuleCondition)
-    : ['activity', 'soul-permissions', 'auxiliary-dispatch', 'auxiliary-prompt'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
+    : ['activity', 'auxiliary-dispatch', 'auxiliary-prompt'].includes(item.name) ? actionSummary(t, { ...item.example, id: '', kind: item.name })
       : actionDetail(t, item.example?.config)
   return <div className={css.inspectorFields}>
     {detail && (item.kind === 'action' || detail !== item.label) && <p className={css.libraryExample}>{detail}</p>}
@@ -228,7 +228,6 @@ function ActionFields(props: {
           }} /></FormField>}
         {action.kind === 'persona' ? <ModulePersonaCard t={t} action={action} disabled={context.disabled} onChange={props.onChange} />
           : action.kind === 'activity' ? <ActivityActionFields t={t} options={entry.options} value={action} disabled={context.disabled} onChange={props.onChange} />
-          : action.kind === 'soul-permissions' ? <SoulPermissionFields t={t} value={action} disabled={context.disabled} onChange={props.onChange} />
           : action.kind === 'assembly' ? <AssemblyFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'tool-visibility' ? <VisibilityFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />

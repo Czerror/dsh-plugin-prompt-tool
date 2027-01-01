@@ -1,9 +1,9 @@
-import { isRuntimeEvent, soulPermissionValue, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
-import { BUILTIN_ACTIVITY_STATES } from '../../../shared/session-activities.ts'
+import { isRuntimeEvent, memoryFill, type RuleAction, type RuleBranch, type RuleCondition, type RuleNode } from '../../../shared/rules.ts'
+import { BUILTIN_ACTIVITY_STATES, canonicalActivityId } from '../../../shared/session-activities.ts'
 import type { PromptToolLocaleKey, PromptToolTranslate } from '../../locales.ts'
-import { hostCapabilityLabel, permissionLabel, permissionOptions, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
+import { hostCapabilityLabel, triggerLabel, triggerOptionLabel } from './rule-labels.ts'
 import {
-  AUDIENCE_LABEL_KEYS, LAYER_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, POSITION_LABEL_KEYS,
+  AUDIENCE_LABEL_KEYS, FILL_LABEL_KEYS, LAYER_LABEL_KEYS, MODEL_SCOPE_LABEL_KEYS, POSITION_LABEL_KEYS,
   PROMOTION_LABEL_KEYS, STRATEGY_LABEL_KEYS, SUBJECT_LABEL_KEYS, translateLabel,
 } from './prompt-config-policy.ts'
 
@@ -50,7 +50,8 @@ export function valueText(t: PromptToolTranslate, key: string, value: unknown): 
   if (typeof value === 'boolean') return value ? t('rules.steps.yes') : t('rules.steps.no')
   if (typeof value === 'number') return String(value)
   if (typeof value === 'string') {
-    if (key === 'activityId' && Object.hasOwn(BUILTIN_ACTIVITY_STATES, value)) return triggerLabel(t, value)
+    if (key === 'activityId' && Object.hasOwn(BUILTIN_ACTIVITY_STATES, canonicalActivityId(value))) return triggerLabel(t, canonicalActivityId(value))
+    if (key === 'fill') return translateLabel(t, FILL_LABEL_KEYS, memoryFill(value))
     const keys = VALUE_LABEL_KEYS[key]
     return keys === undefined ? value : translateLabel(t, keys, value)
   }
@@ -118,13 +119,6 @@ export function actionSummary(t: PromptToolTranslate, action: RuleAction): strin
   if (action.kind === 'activity') {
     const operation = t(action.operation === 'clear' ? 'activity.clear' : 'activity.set')
     return [operation, action.name || action.activityId, action.label || action.state].filter(Boolean).join(' · ')
-  }
-  if (action.kind === 'soul-permissions') {
-    const fields = Object.entries(permissionOptions).flatMap(([key, choices]) => {
-      const choice = choices.find(value => value === soulPermissionValue(action, key))
-      return choice === undefined ? [] : [`${triggerLabel(t, key)}=${permissionLabel(t, choice)}`]
-    })
-    return clipped(t, fields, t('rules.steps.listSeparator'))
   }
   if (action.kind === 'inject-text') {
     const config = asRecord(action.config)

@@ -23,7 +23,7 @@ import { renderTemplate, renderTemplateAsync } from './template-frame.ts'
 import { splitTemplateArgument, transformTemplate } from './template-evaluation.ts'
 import { clearContextActivationDiagnostics, DIAGNOSTIC_LIMIT, selectContextActivation } from './context-activation.ts'
 import { compareConfigSequence } from './order.ts'
-import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.ts'
+import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 import { toolStepContext } from './tool-scope.ts'
 import { composePreStepSources, promotionOwnerOf } from './pre-step-source.ts'
@@ -411,7 +411,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           continue
         }
 
-        const reminder = actionSoulReminder(config, options.ruleFrame)
+        const reminder = actionMemoryReminder(config, options.ruleFrame)
         const signal = options.payload?.signal
         if (signal?.aborted) continue
         const resolved = await config.resolve!({ ...toolStepContext(options.payload), ctx, agent, session, signal, decision, messages, contextActivationSelected: scope.contextActivation.has(config) })
@@ -420,11 +420,11 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           if (record) record.result = 'empty'
           continue
         }
-        if (!recheckSoulReminder(config, options.ruleFrame, reminder)) continue
+        if (!recheckMemoryReminder(config, options.ruleFrame, reminder)) continue
         const patched = { ...resolved }
         let delivery: Due['delivery']
-        if (reminder !== undefined) patched.source = { ...patched.source, soulReminder: { pendingVersion: reminder.pendingVersion, epoch: reminder.epoch } }
-        const snapshot = config[SESSION_VARIABLES_DISABLED] !== true && config.fill !== 'soul-self' && config.fill !== 'soul-self-changes' && config.params?.templateEvaluation !== true
+        if (reminder !== undefined) patched.source = { ...patched.source, memoryReminder: { pendingVersion: reminder.pendingVersion, epoch: reminder.epoch } }
+        const snapshot = config[SESSION_VARIABLES_DISABLED] !== true && config.fill !== 'memory-context' && config.fill !== 'memory-context-changes' && config.params?.templateEvaluation !== true
           && [patched.text, ...config.texts].some(text => typeof text === 'string' && text.includes('{{'))
           ? config.variableStore?.read(config.sourceModuleId!, { agent, signal }) : undefined
         const mergedVars = {
@@ -432,7 +432,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
           ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}),
         }
         const literalKeys = new Set(Object.keys(snapshot?.session ?? {}).filter(key => !Object.hasOwn(resolved.variables ?? {}, key)))
-        if (config.fill === 'soul-self' || config.fill === 'soul-self-changes') {
+        if (config.fill === 'memory-context' || config.fill === 'memory-context-changes') {
           patched.content = typeof patched.text === 'string' && patched.text.length > 0 ? [{ type: 'text', text: patched.text }] : []
         } else if (config.params?.templateEvaluation === true) {
           const orderedTemplate = scope.deferStatic && config.strategy === 'static' && config.texts.some(text => text.includes('{{'))
@@ -457,11 +457,11 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
             patched.text = await renderTemplateAsync({ ...config, texts: config.texts.length ? config.texts : [patched.text ?? ''] }, { agent, signal }, { enabled: config[SESSION_VARIABLES_DISABLED] !== true, warn: warnOnce })
             patched.content = patched.text.length > 0 ? [{ type: 'text', text: patched.text }] : []
           }
-          if (signal?.aborted || !recheckSoulReminder(config, options.ruleFrame, reminder)) continue
+          if (signal?.aborted || !recheckMemoryReminder(config, options.ruleFrame, reminder)) continue
         } else if (typeof patched.text === 'string') {
           patched.text = interpolateVariables(patched.text, mergedVars, session, undefined, config.id, literalKeys)
         }
-        if (config.texts.length > 0 && config.params?.templateEvaluation !== true && config.fill !== 'soul-self' && config.fill !== 'soul-self-changes') {
+        if (config.texts.length > 0 && config.params?.templateEvaluation !== true && config.fill !== 'memory-context' && config.fill !== 'memory-context-changes') {
           const blocks = config.texts
             .map((item, index) => interpolateVariables(item, mergedVars, session, undefined, `${config.id}#${index}`, literalKeys))
             .filter((item) => item.length > 0)

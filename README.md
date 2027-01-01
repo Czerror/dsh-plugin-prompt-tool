@@ -44,23 +44,25 @@ dsh --profile web
 
 升级保留已安装模块。新版本的内置配置需显式更新用户副本。覆盖导入或降级前备份整个模块目录。导出不含 `memory.md` 和 `data/`，分享前仍须核对规则、变量和附件。用户指令保存在原文件中，编辑需要授权。
 
-**旧版项目知识库须[离线切换](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换)。** 先停写并自行备份旧部署和项目知识库。新记忆从空白开始，不继承旧授权。
+## 模块数据
 
-**在主会话启用带「记忆账本」的 Soul 模块，即授权记录并跨项目、跨会话共享记忆。** 访问原文仍需单独授权。启用前请先[处理本地未结事项](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆授权与撤权)。升级后模块已启用但尚未授权时，先停用再启用。
+在任意模块的「配置能力」中添加「模块数据」，保存并启用模块。用 `read_data` 和 `write_data` 读写记录、变量和文件。默认操作记录，变量和文件分别指定 `resource: variable` 和 `resource: file`。已有的「模块变量」和「模块文件」仍可独立使用，无需重复添加。见[读写示例](skills/dsh-module/reference.md#读写模块数据)。
 
-在「配置能力 → 记忆账本」可暂停或恢复记录。暂停期间仍可查询已授权记忆。重新启用模块会保留暂停状态，恢复记录后不补采暂停期间的消息。
+同一模块的记忆跨项目、跨会话共享，无需逐个授权会话或来源。在「配置能力 → 模块数据」中可暂停或恢复记录，无需打开会话。暂停期间仍可查询，重新启用模块会保留暂停状态。恢复后不补采暂停期间的消息。
 
-「Soul 辅助整理」默认使用「设置 → 模型」中的辅助模型和推理等级。可在插件设置中单独指定。手动和自动整理都会将获授权的账本条目及关联原文发送给所选模型的提供方，可能与主会话不同。
+**升级沿用已有 Soul 账本，保留暂停和已撤回状态。** 请核对[旧规则和数据](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级)。更早的项目知识库需要[离线切换](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换)。
 
-内置 Soul 的「自动整理积压材料」规则在主会话的用户回合正常结束时检查待整理数。默认满 3 条启动，按登记顺序分批处理可用记录，最后只剩 1、2 条也会继续到清零。新输入会打断整理，已发布的结果保留。下一轮重新判断启动条件。
+### 辅助整理
 
-手动整理只请求一批。自动启动后可能调用多次辅助模型，增加模型费用。每批都要成功发布并减少待整理数才会继续。缺少可用原文、模型失败或无法发布时会停止并提示原因；正常积压和用户打断不显示黄色告警。
+「辅助整理记忆」默认使用「设置 → 模型」中的辅助模型和推理等级，可在插件设置中单独指定。**手动和自动整理都只发送选中的账本记录，不附带关联会话原文。** 辅助模型的提供方可能与主会话不同。原文仅供按引用追溯。
 
-在规则面板调整「读取会话面板」条件，或停用该规则以仅保留手动整理。已有模块不会被覆盖，可添加「辅助模型派遣」动作并选择「Soul 辅助整理」。手动与自动整理都遵守「辅助整理」权限和记录暂停状态。
+用 `write_data` 的 `assist` 手动整理一批。自动整理需要启用「模块数据」和相应的派遣规则。「记忆维护」可独立定时更新索引和快照。内置 Soul 的「自动整理积压材料」规则在主会话用户回合正常结束时检查待整理数，默认满 3 条启动。可调整「读取会话面板」条件，或停用这条规则以仅保留手动整理。
 
-「辅助模型派遣」动作中的「单批输入目标」可填 1–32768 的整数（tokens）。填写后仅覆盖这条规则启动的各批次；清空则继承「记忆维护」中的设置，默认 4096。手动整理始终用模块设置。该值用于估算每批可放入的材料，不会拆开首条过长记录。
+自动整理按顺序分批处理，最后一批可少于启动阈值。每批成功发布且待整理数减少后才继续，可能产生多次模型费用。新输入会打断整理，已发布的结果保留。下一轮重新检查条件。暂停记录期间不启动整理。
 
-[数据交换、转换损失与撤权](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
+要为其他模块配置自动整理，添加「辅助模型派遣」动作并选择「辅助整理记忆」，同时配置[整理提示词](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#升级与降级)。动作中的「单批输入目标」可填 1–32768 的整数（tokens），仅覆盖该动作启动的各批次。留空及手动整理均使用「记忆维护」中的设置，默认 4096。该值用于估算每批输入量，首条记录超长时仍保持完整。
+
+[数据交换、转换损失与记忆迁移](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) · [长期架构决策](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/adr/architecture.md)
 
 ## English
 
@@ -72,12 +74,12 @@ Use rules to change prompts, tools and session behavior while keeping the offici
 - Check both save and publication status. Send a matching message and run diagnostics to locate the rule on the canvas. If publication failed after saving, retry publication only.
 - Edit installed rules under `$DSH_HOME/.prompt-tool/modules/<id>/rules/`. Write back the current definition to keep `module.yml` up to date. If the entire `rules/` directory is missing, recovery uses a single valid swap backup first. Multiple or invalid backups stop recovery. Only when no backup exists does recovery use `module.yml`.
 - Back up the entire module before overwriting or downgrading. Exports omit `memory.md` and `data/`. Review rules, variables and attachments before sharing.
-- **Migrating from the old project knowledge base requires an [offline switch](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换).** Stop writes and back up the old deployment and project knowledge base first. Shared memory starts empty. Previous grants do not carry over.
-- Resolve local open items first. Enabling a Soul module with **Memory ledger** in a main session authorizes recording and sharing memory across projects and sessions. Original sources require separate permission. If an upgrade left the module enabled without recording permission, turn it off and back on.
-- Pause or resume recording under **Configure capabilities → Memory ledger**. Authorized memory stays available while paused. Re-enabling the module keeps recording paused. Resuming skips messages sent during the pause.
-- **Soul assisted consolidation** uses the auxiliary model and reasoning effort in **Settings → Models** by default. You can override them in the plugin settings. Manual and automatic consolidation send authorized ledger entries and related source material to the selected provider, which may differ from the main conversation’s provider.
-- The built-in **Soul** rule starts at three pending records by default, after a main user turn. It processes batches in order until none remain, including a final batch below the threshold. New input interrupts the run without undoing published batches. The next turn checks the rule again. Manual requests process one batch. An automatic run may incur charges for multiple model calls. Yellow alerts indicate a blocker, not a nonempty queue.
-- **Dispatch auxiliary model** accepts an optional batch input target of 1–32768 tokens. It applies only to batches started by that action. Clear it to use the module setting (default 4096), which manual requests always use. The target is an estimate; the first record stays intact even if it exceeds that target.
+- Add **Module data** under **Configure capabilities**, then save and enable the module. Use `read_data` and `write_data` for records (the default), variables (`resource: variable`) and files (`resource: file`). The separate file and variable capabilities remain available and are optional. See the [examples](skills/dsh-module/reference.md#读写模块数据).
+- Each module shares its memory across projects and sessions without per-session or per-source grants. Pause or resume recording under **Configure capabilities → Module data**, even without an open session. Queries remain available while paused. Re-enabling the module preserves the pause. Resuming skips messages sent during the pause.
+- Upgrades [reuse existing Soul ledgers](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#模块记忆升级) and preserve pauses and withdrawals. The older project knowledge base requires an [offline switch](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#共享记忆离线切换).
+- **Assisted memory consolidation** defaults to the auxiliary model and reasoning effort in **Settings → Models**. You can override them in the plugin settings. Manual and automatic runs send only selected records to the provider, which may differ from the main conversation’s provider. Linked conversation text stays out of the request and is available separately for reference checks.
+- Use `write_data` with `assist` to process one batch. Automatic runs require **Module data** and a matching dispatch rule. Memory maintenance can refresh indexes and snapshots on its own schedule. By default, the built-in Soul rule starts after a normal main user turn with at least three pending records. Disable this rule for manual runs only. Each successful batch must reduce the queue to continue. A run may include a smaller final batch and incur charges for multiple calls. New input interrupts the run and preserves published batches. Pausing recording blocks consolidation.
+- For automatic runs, select **Assisted memory consolidation** in **Dispatch auxiliary model** and configure a [prompt rule](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md#升级与降级). The optional batch input target of 1–32768 tokens applies only to batches started by that action. Clear it to use the module’s memory maintenance setting (default 4096), which manual requests always use. The first record stays intact even if it exceeds the target.
 - Updates preserve existing modules. Editing user instructions requires permission. See the [module guide](skills/dsh-module/SKILL.md) and [data transfer guide](https://github.com/Czerror/dsh-plugin-prompt-tool/blob/dev/docs/asset-transfer.md) in Chinese.
 
 ## 开发与来源

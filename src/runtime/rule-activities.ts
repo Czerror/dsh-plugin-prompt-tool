@@ -1,13 +1,11 @@
 import { basename, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
 import { RULE_ACTIVITIES, type ActivityDefinition, type RuleActivities } from '../engine/session-activity.ts'
 import { directoryKey, revisionOf } from '../host/module-write.ts'
 import { readModuleVariables, subscribeModuleVariables } from '../host/module-variables.ts'
 import { subscribeSessionVariables, type SessionVariableOwner } from '../host/session-variables.ts'
-import { soulPermissions } from '../engine/soul-permissions.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
 import { createPushSessionActivityProducer, type SessionActivitiesService, type SessionActivityProducerItem } from './session-activities.ts'
 
@@ -55,9 +53,7 @@ async function openBindings(facility: DomainFacility) {
 export function installRuleActivities(ctx: Context, moduleRoot: string, activities: SessionActivitiesService,
   modulesOf: (sessionId: string) => readonly string[], sessions: () => SessionVariableOwner | undefined) {
   const producer = createPushSessionActivityProducer({ id: 'module-activities' })
-  const markOwners = new WeakMap<SessionActivityProducerItem, { agent: Agent; moduleId: string }>()
-  const isMark = (spec: ActivityDefinition) => spec.variableScope === 'session' && spec.variable === 'soul.mark'
-  const live = new Map<string, Set<ActivityDefinition & { agent: Agent }>>()
+  const live = new Map<string, Set<ActivityDefinition>>()
   const scheduled = new Set<string>()
   let store: Awaited<ReturnType<typeof openBindings>> | undefined
   let opening: Promise<void> | undefined
@@ -100,7 +96,6 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
       const text = [name, label, value].filter(Boolean).join(' · ')
       const item: SessionActivityProducerItem = { id: JSON.stringify([moduleId, spec.scope, activityId, state]), activityId, state, status, value, exposeValue,
         text, navigate: { kind: 'workbench', moduleId }, details: { title: name, statusText: label } }
-      if (isMark(spec)) markOwners.set(item, spec)
       items.push(item)
     }
     if (items.length) producer.set(sessionId, items)
@@ -112,17 +107,9 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
     }
   }
 
-  ctx.effect(() => activities.registerProducer({
-    ...producer.producer,
-    list(sessionId) {
-      return producer.producer.list(sessionId).filter(item => {
-        const owner = markOwners.get(item)
-        return !owner || soulPermissions(owner.agent, owner.moduleId).memory !== 'none'
-      })
-    },
-  }))
+  ctx.effect(() => activities.registerProducer(producer.producer))
   ctx.effect(() => subscribeModuleVariables((directory, scope) => {
-    refresh(spec => !!spec.variable && (scope === 'global' ? spec.variableScope === 'global' || isMark(spec) : spec.moduleId === basename(directory)))
+    refresh(spec => !!spec.variable && (scope === 'global' ? spec.variableScope === 'global' : spec.moduleId === basename(directory)))
   }))
   ctx.effect(() => subscribeSessionVariables((_directory, sessionId) => {
     if (live.has(sessionId)) render(sessionId)
@@ -153,7 +140,7 @@ export function installRuleActivities(ctx: Context, moduleRoot: string, activiti
       return activities.facts(sessionId, reader, source === '*' ? allowed : [source], selected)
     },
     register(agent, definition) {
-      const spec = { ...definition, agent }
+      const spec = { ...definition }
       const sessionId = agent.session.id
       let declarations = live.get(sessionId)
       if (!declarations) live.set(sessionId, declarations = new Set())

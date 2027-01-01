@@ -1,10 +1,10 @@
 import { isVersionConflict } from '../../data/resource-track.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
-import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
+import { CAPABILITY_CATALOG, TOOL_PRESENTATION_MODES, canonicalCapabilityId, capabilityDefinition, capabilityOptionKind, type CapabilityDeclaration } from '../../../shared/capabilities/catalog.ts'
 import { fillOnlyTemplate } from '../../../shared/capabilities/module-configuration.ts'
 import type { CapabilityRow } from '../../data/capability-editor.ts'
 import { capabilityEditor } from '../../data/workspace-drafts.ts'
-import type { DraftsPort, HostApiPort, ModuleActionsPort } from '../../data/store-ports.ts'
+import type { DraftsPort, ModuleActionsPort } from '../../data/store-ports.ts'
 import { deepEqual } from '../../data/dirty-state.ts'
 import type { PromptToolTranslate } from '../../locales.ts'
 import { DiagnosticGroup } from '../../ui/DiagnosticGroup.tsx'
@@ -13,7 +13,7 @@ import { HintTooltip } from '../../ui/HintTooltip.tsx'
 import { IconAddOutlineRegular, IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconSaveOutlineRegular, IconTrashOutlineRegular } from '../../ui/icons.tsx'
 import { PublicationNotice } from '../../ui/PublicationNotice.tsx'
 import { Button } from '../../ui/Button.tsx'
-import { SoulKnowledge } from './SoulKnowledge.tsx'
+import { MemoryKnowledge } from './MemoryKnowledge.tsx'
 import css from './capabilities.module.css'
 
 function DraftSummary({ before, after, disk, feedback, t, children }: {
@@ -54,7 +54,7 @@ function DraftSummary({ before, after, disk, feedback, t, children }: {
     {expanded && <div className={css.changeList}>
       {groups.map(operation => <div key={operation}>
         <span>{t(`capability.preview.${operation}`)}</span>
-        <span>{changes[operation].map(use => t(`capability.title.${use}`)).join(' · ')}</span>
+        <span>{changes[operation].map(use => t(`capability.title.${capabilityDefinition(use).use}`)).join(' · ')}</span>
       </div>)}
       {disk && <><strong>{t('capability.disk')}</strong>
         <pre tabIndex={0} aria-label={t('capability.disk')}>{JSON.stringify(disk, null, 2)}</pre></>}
@@ -71,7 +71,7 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
   remove: () => void
 }): ReactNode {
   const definition = capabilityDefinition(row.use)
-  const title = t(`capability.title.${row.use}`)
+  const title = t(`capability.title.${definition.use}`)
   const tools = row.tools ?? definition.tools
   const editableOptions = definition.options.filter(key => !fillOnlyTemplate(definition.legacy, key))
   const hint = [title, row.use, definition.package, !definition.selectable && definition.tools.join(' · ')].filter(Boolean).join('\n')
@@ -105,7 +105,7 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
     {!configurable && Object.keys(row.options).length > 0 && <p>{t('capability.omitOptions')}</p>}
     {configurable && editableOptions.length > 0 && <details open={editableOptions.some(key => Object.hasOwn(row.options, key)) || undefined}>
       <summary><IconChevronDownOutlineRegular />{t('capability.options')}</summary>
-      {row.use === 'plugin.soul-maintenance' && <p>{t('knowledge.usage')}</p>}
+      {definition.use === 'plugin.memory-maintenance' && <p>{t('knowledge.usage')}</p>}
       <div className={css.fields}>
         {editableOptions.map(key => {
           const kind = capabilityOptionKind(definition, key)
@@ -135,7 +135,7 @@ function DeclarationFields({ t, row, disabled, update, remove, children }: {
 export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClose }: {
   moduleId: string
   t: PromptToolTranslate
-  store: ModuleActionsPort & DraftsPort & HostApiPort
+  store: ModuleActionsPort & DraftsPort
   editable: boolean
   enabled: boolean
   onClose: () => void
@@ -174,17 +174,15 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
   }, [editor, load, mountEditor])
 
   const rows = draft?.entries ?? baseline
-  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => id.trim() === item.legacy))
+  const choices = CAPABILITY_CATALOG.filter(item => !item.legacy || !snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === item.legacy))
   const multipleAgents = snapshot?.status.some(entry => entry.agentId !== snapshot.status[0]?.agentId)
   const selected = choices.find(item => item.use === selection) ?? choices[0]
   const disabled = reading || !editable || !snapshot
-  const ledger = (row: CapabilityDeclaration) => row.use === 'plugin.soul-ledger' && row.mode !== 'disable'
-  const ledgerIndex = rows.findIndex(ledger)
-  const legacyLedger = snapshot?.modules.some(id => id.trim() === 'soul-ledger')
-  const sessionId = store.api.currentSessionId()
-  const knowledge = editable && snapshot && (legacyLedger || (ledgerIndex >= 0 && snapshot.capabilities.some(ledger)))
-    ? sessionId ? <SoulKnowledge key={sessionId} moduleId={moduleId} sessionId={sessionId} t={t} disabled={busy} />
-      : <p role="status">{t('knowledge.noSession')}</p>
+  const memory = (row: CapabilityDeclaration) => capabilityDefinition(row.use).use === 'plugin.module-data' && row.mode !== 'disable'
+  const memoryIndex = rows.findIndex(memory)
+  const legacyMemory = snapshot?.modules.some(id => canonicalCapabilityId(id.trim()) === 'module-data')
+  const knowledge = editable && snapshot && (legacyMemory || (memoryIndex >= 0 && snapshot.capabilities.some(memory)))
+    ? <MemoryKnowledge key={moduleId} moduleId={moduleId} t={t} disabled={busy} />
     : null
   const edit = (entries: CapabilityRow[], rebase = false) => {
     editor.edit(entries, rebase)
@@ -231,7 +229,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
       {!enabled && <p>{t('capability.inactive')}</p>}
       {snapshot && <>
         {snapshot.modules.length > 0 && <p>{t('capability.legacy')} · {snapshot.modules.join(', ')}</p>}
-        {legacyLedger && knowledge}
+        {legacyMemory && knowledge}
         {draft && <DraftSummary key={snapshot.revision} t={t} before={baseline} after={rows}
           disk={conflict ? snapshot.capabilities : undefined} feedback={conflict && !error ? feedback : undefined}>
           <Button variant="outline" data-action-hint={t('capability.discardHint')} disabled={busy} onClick={() => void load(true)}>{t('capability.discard')}</Button>
@@ -256,7 +254,7 @@ export function CapabilityDialog({ moduleId, t, store, editable, enabled, onClos
             {rows.map((row, index) => <DeclarationFields key={row.use + index} t={t} row={row} disabled={disabled}
               remove={() => { edit(rows.filter((_, i) => i !== index)); catalog.current?.focus() }}
               update={patch => edit(rows.map((entry, i) => i === index ? { ...entry, ...patch } : entry))}>
-              {!legacyLedger && index === ledgerIndex && knowledge}
+              {!legacyMemory && index === memoryIndex && knowledge}
             </DeclarationFields>)}
           </div>
           <section className={css.status}>

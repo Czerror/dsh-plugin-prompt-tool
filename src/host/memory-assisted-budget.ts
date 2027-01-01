@@ -35,7 +35,7 @@ export async function openAssistedBudget(facility: DomainFacility) {
   return {
     read,
     reserve: (key: string, message: string, inputTokens: number, limits: AssistedLimits, sessionId?: string, previousId?: string) => mutate(key, value => {
-      if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少真实回合或合法估算')
+      if (!message || !Number.isSafeInteger(inputTokens) || inputTokens < 1) throw new Error('辅助预算缺少派遣标识或合法估算')
       if (previousId === undefined) {
         if (value.attempts.some(row => row.message === message)) return { state: 'deferred' as const, reason: '本根用户回合已启动过辅助整理' }
       } else {

@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionSuccess } from '@deepseek-ai/dsh-tools'
 import type { ModuleToolHost } from './module-tool-target.ts'
+import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import { previewModuleSource, installModulePackage } from '../host/module-package.ts'
 import type { AssetFile, AssetImportRequest } from '../shared/asset-transfer.ts'
 import { MODULE_TOOL_NAMES } from '../shared/capabilities/module-configuration.ts'
@@ -9,7 +10,7 @@ import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
 
 const IMPORT_TOOL_FIELDS = new Set<string>(ASSET_IMPORT_FIELD_KEYS.filter(key => key !== 'sourceId'))
 
-export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHost, 'root' | 'rebuild'>): () => void {
+export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHost, 'root' | 'rebuild'>, knowledge?: () => MemoryKnowledgeOwner | undefined): () => void {
   const fiber = ctx.inject(['tools'], toolsCtx => toolsCtx.tools.register(defineTool({
     name: MODULE_TOOL_NAMES.import,
     description: [
@@ -40,7 +41,7 @@ export function registerModuleImportTools(ctx: Context, host: Pick<ModuleToolHos
         state: 'ready', summary: preview.summary, sourceDigest: preview.sourceDigest, previewRevision: preview.previewRevision,
         ...(preview.prepared.report === undefined ? {} : { report: preview.prepared.report }),
       } as unknown as Record<string, ToolExecutionSuccess['value']>
-      const result = await installModulePackage(host.root, preview, request, { preserveAssets: true, signal: exec.signal })
+      const result = await installModulePackage(host.root, preview, request, { preserveAssets: true, signal: exec.signal, knowledge })
       const saved = { state: 'imported', ...result, name: preview.summary.targetName, persisted: true }
       try {
         exec.signal.throwIfAborted()

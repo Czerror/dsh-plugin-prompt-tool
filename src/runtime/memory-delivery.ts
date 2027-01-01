@@ -1,18 +1,18 @@
 import { revisionOf as digest } from '../host/module-write.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { SoulSelfParts } from '../host/soul-self.ts'
-import { soulContributionTag } from '../host/soul-self.ts'
+import type { MemoryContextParts } from '../host/memory-context.ts'
+import { renderMemoryContext, memoryContributionTag } from '../host/memory-context.ts'
 
-interface SoulDeliverySource {
+interface MemoryDeliverySource {
   kind: string
   moduleId: string
   sessionId: string
   actionId: string
-  soulDelivery: { version: 1; audience: string; form: 'baseline' | 'update'; digest: string; previous?: string; parts: Record<string, string>; textDigest: string }
+  memoryDelivery: { version: 1; audience: string; form: 'baseline' | 'update'; digest: string; previous?: string; parts: Record<string, string>; textDigest: string }
 }
-export function deliverySource(value: unknown): SoulDeliverySource | undefined {
+export function deliverySource(value: unknown): MemoryDeliverySource | undefined {
   if (!value || typeof value !== 'object') return
-  const source = value as Record<string, unknown>, delivery = source.soulDelivery
+  const source = value as Record<string, unknown>, delivery = source.memoryDelivery ?? source['soulDelivery']
   if (!delivery || typeof delivery !== 'object') return
   const stamp = delivery as Record<string, unknown>
   if (typeof source.kind === 'string' && source.kind.startsWith('plugin:') && source.kind === `plugin:${source.plugin}` && typeof source.moduleId === 'string'
@@ -22,7 +22,10 @@ export function deliverySource(value: unknown): SoulDeliverySource | undefined {
     && typeof stamp.textDigest === 'string' && /^[a-f0-9]{64}$/.test(stamp.textDigest)
     && stamp.parts !== null && typeof stamp.parts === 'object' && !Array.isArray(stamp.parts)
     && Object.values(stamp.parts).every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash))
-    && (stamp.form === 'baseline' || typeof stamp.previous === 'string')) return value as SoulDeliverySource
+    && (stamp.form === 'baseline' || typeof stamp.previous === 'string')) return {
+      kind: source.kind, moduleId: source.moduleId, sessionId: source.sessionId, actionId: source.actionId,
+      memoryDelivery: stamp as Delivery,
+    }
 }
 export function messageText(value: unknown): string | undefined {
   if (!value || typeof value !== 'object') return
@@ -34,9 +37,9 @@ export function messageText(value: unknown): string | undefined {
 const summarize = (mapping: Record<string, string>) => digest(JSON.stringify(Object.entries(mapping).sort(([a], [b]) => a.localeCompare(b))))
 
 type Session = Agent['session']
-type Delivery = SoulDeliverySource['soulDelivery']
+type Delivery = MemoryDeliverySource['memoryDelivery']
 
-export function createSoulDelivery() {
+export function createMemoryDelivery() {
   const cursors = new WeakMap<Session, { generation: number; end: Session['seq']; nodes: number; chains: Map<string, Delivery> }>()
   return async function accepted(session: Session, id: string, audience: string, signal?: AbortSignal): Promise<Delivery | undefined> {
     const { surface, seq: end } = session
@@ -61,8 +64,8 @@ export function createSoulDelivery() {
       const message = session.deriveEventMessage(event)
       const source = deliverySource(message?.source)
       if (!source || source.sessionId !== session.id || source.kind !== raw.kind || source.moduleId !== raw.moduleId
-        || source.actionId !== raw.actionId || source.soulDelivery.audience !== raw.soulDelivery.audience) continue
-      const stamp = source.soulDelivery, chain = JSON.stringify([source.moduleId, stamp.audience])
+        || source.actionId !== raw.actionId || source.memoryDelivery.audience !== raw.memoryDelivery.audience) continue
+      const stamp = source.memoryDelivery, chain = JSON.stringify([source.moduleId, stamp.audience])
       const body = messageText(message)
       if (body === undefined || digest(body) !== stamp.textDigest || summarize(stamp.parts) !== stamp.digest
         || (stamp.form === 'update' && chains.get(chain)?.digest !== stamp.previous)) chains.delete(chain)
@@ -73,24 +76,23 @@ export function createSoulDelivery() {
   }
 }
 
-export function proposeSoulDelivery(parts: SoulSelfParts, previous: Delivery | undefined, audience: string, budget: number) {
-  const contributions = [...parts.learning, ...parts.facts]
-  const entries = [{ id: 'identity', text: parts.identity }, ...contributions]
+export function proposeMemoryDelivery(parts: MemoryContextParts, previous: Delivery | undefined, audience: string, budget: number) {
+  const entries = [{ id: 'context', text: parts.heading }, ...parts.learning, ...parts.facts]
   const current = Object.fromEntries(entries.map(({ id, text }) => [id, digest(text)]))
   const summary = summarize(current)
   if (previous?.digest === summary) return null
   const changes = entries.filter(({ id }) => previous?.parts[id] !== current[id]).map(row => row.text)
-  const removed = Object.keys(previous?.parts ?? {}).filter(id => id !== 'pressure:warning' && !(id in current))
+  const removed = Object.keys(previous?.parts ?? {}).filter(id => id !== 'pressure:warning' && !Object.hasOwn(current, id))
   if (!changes.length && !removed.length) return null
-  const expired = removed.filter(id => id !== 'omission:budget').map(id => `[贡献 ${soulContributionTag(id)}] 已失效。`)
+  const expired = removed.filter(id => id !== 'omission:budget' && id !== 'identity').map(id => `[贡献 ${memoryContributionTag(id)}] 已失效。`)
   const delta = previous ? [...changes, ...expired].join('\n') : ''
-  const update = previous && !('omission:budget' in previous.parts) && !('omission:budget' in current) && Buffer.byteLength(delta) <= budget
+  const update = previous && 'context' in previous.parts && !('omission:budget' in previous.parts) && !('omission:budget' in current) && Buffer.byteLength(delta) <= budget
   let text = delta
   if (!update) {
-    const snapshot = [parts.baselineIdentity, ...contributions.map(row => row.text)].join('\n')
+    const snapshot = renderMemoryContext(parts)
     text = [snapshot, ...expired].join('\n')
     if (Buffer.byteLength(text) > budget) text = snapshot
   }
   const chain = update ? { form: 'update' as const, previous: previous.digest } : { form: 'baseline' as const }
-  return { text, source: { soulDelivery: { version: 1 as const, audience, ...chain, digest: summary, parts: current, textDigest: digest(text) } } }
+  return { text, source: { memoryDelivery: { version: 1 as const, audience, ...chain, digest: summary, parts: current, textDigest: digest(text) } } }
 }

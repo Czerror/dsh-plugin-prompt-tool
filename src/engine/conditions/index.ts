@@ -13,7 +13,7 @@ import { createAdmittingPredicate, createAutoReviewPredicate, AUTO_REVIEW_KINDS 
 import { createAnchorPredicate, ANCHOR_DEFAULTS, ANCHOR_FIELDS, ANCHOR_SUBJECTS } from './anchor.ts'
 import { createVariablePredicate, VARIABLE_DEFAULTS, VARIABLE_OPTIONS } from './variable.ts'
 import { createActivityPredicate, activityStatuses } from '../session-activity.ts'
-import { createManifestPredicate, createSoulPredicate } from './manifest.ts'
+import { createManifestPredicate, createMemoryPredicate } from './manifest.ts'
 import { createToolPredicate } from './tool.ts'
 import { withAvailableInput } from './availability.ts'
 import { composite } from './composite.ts'
@@ -31,7 +31,7 @@ export * from './variable.ts'
 export * from './manifest.ts'
 export { subjectOf, channelTextSubjects, channelFactSubjects, FACT_PREDICATE_SUBJECTS } from './subject.ts'
 export { composite } from './composite.ts'
-export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'agent' | 'promotionPool' | 'variableStore' | 'manifestCheck' | 'soulReminder'> {
+export interface ConditionContext extends Pick<MountRuleSourcesOptions, 'agent' | 'promotionPool' | 'variableStore' | 'manifestCheck' | 'memoryReminder'> {
   ctx?: { get(name: string): unknown }
   moduleId?: string
   resolveAction?(id: string): Fields | undefined
@@ -69,10 +69,10 @@ export const CONDITIONS = indexDefinitions<ConditionDefinition>('规则条件', 
     defaults: VARIABLE_DEFAULTS, options: VARIABLE_OPTIONS, dependencies: ['variableStore', 'moduleId'],
     bind: (options, context) => createVariablePredicate(options, { store: context.variableStore, moduleId: context.moduleId }) },
   manifest: { factory: createManifestPredicate, fields: ['ok'], example: { ok: true }, dependencies: ['manifestCheck', 'moduleId'] },
-  soul: { factory: createSoulPredicate, fields: ['pending'], example: { pending: true }, dependencies: ['soulReminder', 'moduleId'] },
+  memory: { factory: createMemoryPredicate, fields: ['pending'], example: { pending: true }, dependencies: ['memoryReminder', 'moduleId'] },
   tool: { factory: createToolPredicate, fields: ['name'], example: { name: 'tool_name' }, dependencies: ['ctx'] },
   activity: { factory: createActivityPredicate, fields: ['moduleId', 'activityId', 'state', 'status', 'match', 'op', 'value'],
-    example: { activityId: 'soul-overview', state: 'pending', op: 'gte', value: '3' }, defaults: { match: 'any' },
+    example: { activityId: 'memory-overview', state: 'pending', op: 'gte', value: '3' }, defaults: { match: 'any' },
     options: { status: activityStatuses, match: ['any', 'all', 'none'], op: ['eq', 'ne', 'gt', 'gte', 'lt', 'lte'] },
     dependencies: ['ctx', 'moduleId'] },
 }))

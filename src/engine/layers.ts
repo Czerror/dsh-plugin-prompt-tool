@@ -12,7 +12,7 @@ import { INJECTION_LAYERS, KNOWN_STRATEGIES, SESSION_VARIABLES_DISABLED } from '
 import { interpolateVariables, stripUnresolvedRefs, RUNTIME_FACTS, runtimeFactValue, isReservedInterpolationName } from './interpolate.ts'
 import { renderTemplate, renderTemplateAsync } from './template-frame.ts'
 import { compareConfigSequence, compareTextPlacement } from './order.ts'
-import { ruleFrame, actionMatches, actionSoulReminder, recheckSoulReminder } from './conditions/evaluation.ts'
+import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder } from './conditions/evaluation.ts'
 import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
 import { pluginKind, textRegistrationName, identityStampOf, actionStamp, injectedMessage, findActionDelivery } from './delivery.ts'
@@ -257,7 +257,7 @@ async function resolvedContextText(ctx: Context, config: PromptConfig, context: 
   const session = agent?.session
   const resolved = await config.resolve!({ ...context, ctx, agent, session, toolCatalogNames: toolCatalogNames(context), signal: context.signal, decision: { kind: 'ok', messages: [] }, messages: [] })
   if (context.signal?.aborted || resolved == null) return ''
-  if (config.fill === 'soul-self') return resolved.text ?? ''
+  if (config.fill === 'memory-context') return resolved.text ?? ''
   const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.sourceModuleId!, context)
   const declared = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
   const variables = { ...declared, ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}) }
@@ -303,7 +303,7 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
         name: entryName,
         order: base.order,
         text: section ? marker : (context: AssembleContext) => holderOf!(context).text,
-        ...group.some(config => config.fill === 'soul-self') ? { interpolate: false } : {},
+        ...group.some(config => config.fill === 'memory-context') ? { interpolate: false } : {},
       }), `${name}: conditional ${entryName}`)
     } catch (error) { throw sourceError === undefined ? error : sourceError(error, base.sourceModuleId) }
     bindings.push({ group, name: entryName, collection: section ? 'sections' : 'contexts', holderOf })
@@ -336,13 +336,13 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
         blocks.push(block)
         const render = async (final?: PromptPresentation) => {
           try {
-            const reminder = actionSoulReminder(config, frame)
+            const reminder = actionMemoryReminder(config, frame)
             const text = config.layer === 'runtime-context' && (config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy))
               ? await resolvedContextText(ctx, config, context, registry.get(original)!, warnOnce)
               : await configText(original, registry, warnOnce, context, true)
-            if (!recheckSoulReminder(config, frame, reminder)) return
+            if (!recheckMemoryReminder(config, frame, reminder)) return
             if (text.length) {
-              const stamp = reminder === undefined ? '' : `\n<!-- soul-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, sessionId: context.agent!.session.id, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
+              const stamp = reminder === undefined ? '' : `\n<!-- memory-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, sessionId: context.agent!.session.id, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
               block.text = text + stamp
             }
           } catch (error) { warnOnce(`${name}: rule text ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`) }
@@ -403,7 +403,7 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
         name: contextName,
         order: config.order,
         text: (context: AssembleContext) => holderOf!(context).text,
-        ...config.fill === 'soul-self' ? { interpolate: false } : {},
+        ...config.fill === 'memory-context' ? { interpolate: false } : {},
       }), `${name}: context ${config.id}`)
       registered.set(contextName, { config, holderOf })
       ordered.contexts.push(orderedEntry(contextName, config))

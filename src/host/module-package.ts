@@ -12,7 +12,9 @@ import { record as isRecord, revisionOf as sha, withModuleLock } from './module-
 import { atomicWriteTextFile } from './text-file.ts'
 import type { ModuleSpec } from './module-spec.ts'
 import { MODULE_DEFINITION_FILE } from './paths.ts'
-import { importResourcePath } from './capability-resources.ts'
+import { assertWritableModulePath } from './capability-resources.ts'
+import { memoryRoot } from './memory-root.ts'
+import type { MemoryKnowledgeOwner } from './memory-knowledge.ts'
 import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
 import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
@@ -163,8 +165,8 @@ function previewPackage(root: string, input: PackageFile[], request: AssetImport
   validatePackageSpec(snapshot.source as unknown as ModuleSpec)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   const target = assertModuleDirectory(root, id, true)
-  const installedFiles = (id !== prepared.spec.id ? merged : provided)
-    .map(file => ({ ...file, path: importResourcePath(target, file.path) }))
+  const installedFiles = id !== prepared.spec.id ? merged : provided
+  for (const file of installedFiles) assertWritableModulePath(file.path)
   assertAssetFiles(installedFiles, file => file.bytes.length)
   const version = directoryVersionOf(target)
   const sourceDigest = assetSourceDigest(files)
@@ -179,7 +181,12 @@ function previewPackage(root: string, input: PackageFile[], request: AssetImport
 }
 
 const installs = createTargetQueue()
-type ModulePackageInstallOptions = { preserveAssets?: boolean; signal?: AbortSignal; beforeCommit?: () => void; commit?: () => Promise<void> }
+type ModulePackageInstallOptions = {
+  preserveAssets?: boolean
+  signal?: AbortSignal
+  knowledge?: () => MemoryKnowledgeOwner | undefined
+  expectedBindingRevision?: string | null
+}
 export async function installModulePackage(root: string, input: AssetFile[] | ReadyModuleImport, request: AssetImportRequest, options: ModulePackageInstallOptions = {}): Promise<{ id: string; backupPath?: string }> {
   options.signal?.throwIfAborted()
   root = canonicalModulesRoot(root, true)
@@ -196,13 +203,12 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
       || request.expectedSourceDigest !== preview.sourceDigest) stale()
     const exists = version !== null
     if (exists && request.overwrite !== true) throw new Error('目标已存在，请明确选择更新或另存')
-    const outcome = await installModuleDirectory({
+    const replace = async (handoff?: { beforeCommit(): void; commit(): Promise<void> }) => installModuleDirectory({
       root,
       id,
       expectedVersion: version,
       signal: options.signal,
-      beforeCommit: options.beforeCommit,
-      ...(options.commit ? { commit: options.commit } : {}),
+      ...handoff,
       build: (candidate) => {
         if (exists) {
           const preserveTree = options.preserveAssets || preview.prepared.kind === 'st-character' || preview.prepared.kind === 'native-character'
@@ -215,7 +221,9 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
           }
         }
         for (const file of preview.prepared.files.filter((file) => file.path !== MANIFEST && file.path !== MODULE_DEFINITION_FILE)) {
-          const path = join(candidate, importResourcePath(candidate, assertSafeRelativePath(file.path)))
+          const relative = assertSafeRelativePath(file.path)
+          assertWritableModulePath(relative)
+          const path = join(candidate, relative)
           mkdirSync(dirname(path), { recursive: true })
           const key = file.path.toLowerCase()
           if ((key === 'memory.md' || key.startsWith('data/')) && existsSync(path)) continue
@@ -226,6 +234,13 @@ export async function installModulePackage(root: string, input: AssetFile[] | Re
         finalizeModuleCandidate(candidate, id, doc)
       },
     })
+    // 只有受控升级和已持久化记忆的覆盖需要交接。普通模块可离线安装。
+    const needsHandoff = options.expectedBindingRevision !== undefined || (exists && existsSync(memoryRoot(target)))
+    const owner = needsHandoff ? options.knowledge?.() : undefined
+    if (needsHandoff && !owner) throw new Error('模块记忆存储不可用，无法交接已有记忆')
+    const outcome = owner
+      ? await owner.withModuleReplacement(target, options.signal ?? new AbortController().signal, options.expectedBindingRevision, replace)
+      : await replace()
     if (outcome.state === 'conflict') stale()
     if (outcome.state === 'recovery-required') {
       throw new AssetTransferError('module-recovery-required', `安装或状态提交结果无法确认，当前目录与原目录备份均已保留；请停止重试，重新打开持久状态并核对绑定身份后恢复匹配目录。原目录备份：${outcome.backupPath}`)
@@ -339,7 +354,7 @@ export async function exportModulePackage(root: string, request: ModuleExportReq
     id: request.id, name: spec.name || request.id, content: '', revision,
     filename: `${request.id}.${mode === 'zip' ? 'zip' : MODULE_DEFINITION_FILE}`,
     files: files.map((file) => ({ path: file.path, bytes: file.bytes.length })),
-    warnings: ['不包含工作区指令、角色记忆文件、技能库；需要兼容的 Prompt Tool 与宿主。'],
+    warnings: ['不包含工作区指令、角色记忆文件、模块私有数据和技能库。需要兼容的 Prompt Tool 与宿主。'],
     blockers: [],
   }
   if (request.preview) return result
