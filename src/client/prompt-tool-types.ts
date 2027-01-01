@@ -30,7 +30,6 @@ export interface PromptConfigDraft extends PromptConfigSourceView {
   promotion?: string
   audience?: string | null
   modelScope?: string
-  configKind?: string
   order?: number
   role?: string
   group?: string

@@ -1,19 +1,11 @@
 import type {
   InstructionFileSnapshot,
-  InstructionFileStatus,
   InstructionsSnapshot,
 } from '../../shared/instructions.ts'
 import type { PromptToolTranslate } from '../locales.ts'
 
-export interface InstructionDraft {
-  fileId: string
+export interface InstructionDraft extends Omit<InstructionFileSnapshot, 'text'> {
   contextId: string | null
-  path: string
-  displayPath: string
-  scope: 'global' | 'project'
-  status: InstructionFileStatus
-  message?: string
-  revision: string | null
   savedContent: string
   content: string
   conflict?: boolean
@@ -63,50 +55,21 @@ const INSTRUCTION_CONFLICT_CODES: readonly string[] = [
 export const isInstructionConflictCode = (code: string | undefined): boolean =>
   code !== undefined && INSTRUCTION_CONFLICT_CODES.includes(code)
 
-const draftFromSnapshot = (file: InstructionFileSnapshot, contextId: string | null): InstructionDraft => ({
-  fileId: file.fileId,
+const draftFromSnapshot = ({ text, ...file }: InstructionFileSnapshot, contextId: string | null): InstructionDraft => ({
+  ...file,
   contextId,
-  path: file.path,
-  displayPath: file.displayPath,
-  scope: file.scope,
-  status: file.status,
-  ...(file.message === undefined ? {} : { message: file.message }),
-  revision: file.revision,
-  savedContent: file.status === 'ready' ? file.text : '',
-  content: file.status === 'ready' ? file.text : '',
+  savedContent: file.status === 'ready' ? text : '',
+  content: file.status === 'ready' ? text : '',
 })
 
 function mergeDraft(draft: InstructionDraft, file: InstructionFileSnapshot, contextId: string | null): InstructionDraft {
-  if (file.status !== 'ready') {
-    return {
-      ...draft,
-      contextId,
-      path: file.path,
-      displayPath: file.displayPath,
-      scope: file.scope,
-      status: file.status,
-      message: file.message,
-      saving: false,
-      revision: null,
-    }
-  }
   const dirty = draft.content !== draft.savedContent
-  const diskChanged = file.revision !== draft.revision
-  if (dirty && diskChanged) {
-    return {
-      ...draft,
-      contextId,
-      path: file.path,
-      displayPath: file.displayPath,
-      scope: file.scope,
-      status: 'ready',
-      message: file.message,
-      saving: false,
-      conflict: true,
-    }
-  }
-  if (dirty) return { ...draft, contextId, path: file.path, displayPath: file.displayPath, scope: file.scope, status: 'ready', message: file.message, saving: false }
-  return draftFromSnapshot(file, contextId)
+  if (!dirty && file.status === 'ready') return draftFromSnapshot(file, contextId)
+  const next = { ...draft, contextId, path: file.path, displayPath: file.displayPath, scope: file.scope,
+    status: file.status, message: file.message, agentControl: file.agentControl, saving: false }
+  if (file.status !== 'ready') next.revision = null
+  else if (file.revision !== draft.revision) next.conflict = true
+  return next
 }
 
 export function poolFromSnapshot(

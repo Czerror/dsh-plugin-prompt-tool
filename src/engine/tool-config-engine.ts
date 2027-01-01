@@ -313,8 +313,7 @@ type ToolMount = {
 export function apply(ctx: Context, config: unknown, { observeVisibility, report }: ToolMount = {}) {
   const source = configContract.parse(config, name)
   const { configsDir: dirName, requireApproval, resourceRoot: rawResourceRoot } = source
-  const inline = Object.hasOwn(source, 'tools')
-  let definitions = inline ? source.tools : undefined
+  let definitions = source.tools
   if (definitions === undefined) {
     const resourceRootUrl = rawResourceRoot === undefined
       ? undefined
@@ -347,7 +346,7 @@ export function apply(ctx: Context, config: unknown, { observeVisibility, report
       })
       ctx.logger?.info(`${name}: registered custom tool ${def.name} (${def.execute.kind})`)
     } catch (error) {
-      if (inline) {
+      if (source.tools !== undefined) {
         for (const off of registered.reverse()) off()
         throw error
       }

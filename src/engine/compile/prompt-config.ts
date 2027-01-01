@@ -102,7 +102,7 @@ export interface PromptConfig extends Record<string, unknown> {
   enabled: boolean
   layer: string
   strategy: string
-  configKind: string
+  configKind?: string
   group?: string
   exclusive: boolean
   order: number
@@ -129,7 +129,7 @@ export interface PromptConfig extends Record<string, unknown> {
   deliveryActionId?: string
   ruleActionIndex?: number
   linkedDelivery?: boolean
-  sourceModuleId?: string
+  moduleId?: string
   toolCatalogSource?: { allow: readonly string[]; deny?: readonly string[]; discovery?: { kind: string } }
   runtimePoint?: { waterfallPosition?: string }
   runtimeRegistration?: symbol

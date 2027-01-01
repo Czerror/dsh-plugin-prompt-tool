@@ -1,4 +1,3 @@
-import { assertModuleId } from './module-install.ts'
 import { commitModuleDefinition, loadModuleDefinition } from './module-slices.ts'
 import { assertUnownedUnchanged } from './module-write.ts'
 
@@ -27,14 +26,11 @@ export function readModuleName(directory: string): { name: string; revision: str
   return { name: typeof name === 'string' && name.trim().length > 0 ? name : '', revision: snapshot.revision }
 }
 
-export function writeModuleName(directory: string, request: { name: unknown; expectedRevision: unknown; expectedModuleId: unknown }): { name: string; revision: string } {
+export function writeModuleName(directory: string, request: { name: unknown; expectedRevision: unknown }): { name: string; revision: string } {
   const name = validateName(request.name)
   if (typeof request.expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(request.expectedRevision)) throw new ModuleNameError('expectedRevision 无效')
-  if (typeof request.expectedModuleId !== 'string') throw new ModuleNameError('expectedModuleId 必须是字符串')
-  assertModuleId(request.expectedModuleId)
   const current = loadModuleDefinition(directory)
   if (current.revision !== request.expectedRevision) throw new ModuleNameError('模块定义已变化，请重新读取', 409, 'module-name-conflict')
-  if (current.source.id !== request.expectedModuleId) throw new ModuleNameError('模块身份不一致', 400, 'module-subject-conflict')
   current.doc.set('name', name)
   assertUnownedUnchanged(current.source, current.doc, ['name'], 'YAML 共享引用会改变其他定义，请先解除相关引用')
   const saved = commitModuleDefinition(current, current.doc)

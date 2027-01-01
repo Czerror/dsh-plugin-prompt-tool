@@ -65,7 +65,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
       return
     }
     outdated.delete(draft)
-    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall(t, 'moduleVariables', body, moduleId), t, discard)
+    const pending = readVariablesDraft(moduleId, draft, body => bridgeCall(t, 'moduleVariables', body), t, discard)
     invalidate()
     await pending
     invalidate()
@@ -124,7 +124,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
         if (latest !== draft.latest || draft.conflict) return false
         const baseline = draft.baseline
         await saveVariableRows(moduleId, draft, action === 'clear' ? [] : rows, enabled,
-          body => bridgeCall(t, 'moduleVariables', body, moduleId), t, editorDrafts.rules.get(moduleId), variableGroup)
+          body => bridgeCall(t, 'moduleVariables', body), t, editorDrafts.rules.get(moduleId), variableGroup)
         if (scope === 'global' && baseline?.revisions.global !== draft.baseline?.revisions.global) invalidateGlobalPeers(draft)
         if (action === 'clear' && draft.rows === rows) draft.rows = []
         if (draft.baseline && draft.baseline !== baseline && (draft.baseline.publicationPending || openEditors.has(draft) || wasFailed(draft))) {
@@ -152,7 +152,7 @@ export function createWorkspaceVariables(deps: VariableEditorDependencies) {
         await refreshVariables(moduleId, scope)
         return !draft.error
       }
-      const result = await retryPublication(moduleId, draft.baseline, body => bridgeCall(t, 'moduleVariables', body, moduleId), t)
+      const result = await retryPublication(moduleId, draft.baseline, body => bridgeCall(t, 'moduleVariables', body), t)
       draft.baseline = result.baseline
       draft.error = result.publicationError ?? ''
       invalidate()

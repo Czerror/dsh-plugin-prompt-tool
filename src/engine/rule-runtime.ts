@@ -199,7 +199,7 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
         catch (restoreError) {
           throw Object.assign(new AggregateError([error, restoreError],
             `rule source replacement and recovery failed: ${(error as Error).message}; ${(restoreError as Error).message}`),
-          { sourceModuleId: (error as { sourceModuleId?: string }).sourceModuleId, recoveryFailed: true })
+          { moduleId: (error as { moduleId?: string }).moduleId, recoveryFailed: true })
         }
         throw error
       } finally {
@@ -235,7 +235,7 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
   return runtime
 }
 
-/** 可归因挂载错误携带 sourceModuleId，原错误保留在 cause。 */
+/** 可归因挂载错误携带 moduleId，原错误保留在 cause。 */
 export function mountRuleSources(ctx: Context, sources: readonly RuleSourceLike[], options: MountRuleSourcesOptions = {}) {
   validateDeliverySources(sources)
   const runtime = createRuleRuntime(ctx, options)

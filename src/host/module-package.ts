@@ -15,9 +15,8 @@ import { MODULE_DEFINITION_FILE } from './paths.ts'
 import { assertWritableModulePath } from './capability-resources.ts'
 import { memoryRoot } from './memory-root.ts'
 import type { MemoryKnowledgeOwner } from './memory-knowledge.ts'
-import { validateCustomTools } from './custom-tools.ts'
 import { assertShareableMemories } from './legacy-export.ts'
-import { finalizeModuleCandidate, isModuleRuntimeArtifact } from './write-module.ts'
+import { finalizeModuleCandidate, isModuleRuntimeArtifact, validateModule } from './write-module.ts'
 import { installModuleDirectory } from './module-install-transaction.ts'
 import { assertModuleId, assertModuleTree, assertModuleDirectory, canonicalModulesRoot, moduleDirectoryIdentity } from './module-install.ts'
 import { createTargetQueue } from '../shared/target-queue.ts'
@@ -71,14 +70,6 @@ function packageTemplate(files: readonly PackageFile[]) {
       return typeof value === 'string' ? { text: value } : value
     }
     return { text: raw }
-  }
-}
-
-function validatePackageSpec(spec: ModuleSpec): void {
-  if (spec.customTools !== undefined) {
-    if (!Array.isArray(spec.customTools)) throw new Error('customTools 必须是数组')
-    const errors = validateCustomTools(spec.customTools)
-    if (errors.length > 0) throw new Error(errors.join('\n'))
   }
 }
 
@@ -162,7 +153,7 @@ function previewPackage(root: string, input: PackageFile[], request: AssetImport
   const merged = withBuiltinAssets(provided, builtinFiles)
   const snapshot = validateModuleDefinitionDocument(join(root, prepared.spec.id), prepared.doc, prepared.yaml,
     { loadTemplate: packageTemplate(merged) })
-  validatePackageSpec(snapshot.source as unknown as ModuleSpec)
+  validateModule(snapshot)
   const id = targetId(root, request.targetId ?? prepared.spec.id, request)
   const target = assertModuleDirectory(root, id, true)
   const installedFiles = id !== prepared.spec.id ? merged : provided

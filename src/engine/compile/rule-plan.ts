@@ -16,7 +16,7 @@ const externalContent = new WeakSet<CompiledRule>()
 
 export function rulePlanBuilder(options: CompileRulesOptions, previous?: RulePlan) {
   const inputs: Inputs = {
-    moduleId: options.moduleId ?? options.sourceModuleId,
+    moduleId: options.moduleId,
     moduleName: options.moduleName,
     strategyDir: options.promptConfigOptions?.strategyDir,
     recursive: options.contextActivationRecursive,

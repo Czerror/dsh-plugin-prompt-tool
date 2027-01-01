@@ -1,13 +1,15 @@
 import type { BridgeHandlers } from '../bridge-routes.ts'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
-  agentsFileCardSpecs,
   detectAgentsFiles,
   readAgentsFileSnapshot,
   writeAgentsFileChecked,
 } from '../../host/agents-cards.ts'
 import type { InstructionContextView } from '../../shared/instructions.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from '../../engine/service-names.ts'
+import { getService } from '../../engine/shared.ts'
+import type { installPreStepCoordinator } from '../pre-step-coordinator.ts'
 import { basename } from 'node:path'
 import { getRuleEditorMeta } from '../../engine/rule-spec.ts'
 import { failureReason, record as isRecord, ModuleWriteError, revisionOf } from '../../host/module-write.ts'
@@ -20,17 +22,10 @@ import { writeLayerSettingsError } from '../module-subject-gate.ts'
 import { readSessionIdField, SHA256_HEX_RE } from '../bridge-request-shape.ts'
 import type { BridgeRuntime } from '../bridge-runtime.ts'
 
-function localAgentCwd(ctx: Context, sessionId: string): string | undefined {
-  const agents = (ctx as Context & { get?: (name: string) => unknown }).get?.('agents') as
-    | { get?: (id: string) => unknown }
-    | undefined
-  const agent = agents?.get?.(sessionId) as { session?: { header?: { cwd?: unknown } } } | undefined
-  const cwd = agent?.session?.header?.cwd
-  return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
-}
-
 async function resolveInstructionScope(ctx: Context, sessionId: string | undefined) {
-  let sessionCwd = sessionId === undefined ? undefined : localAgentCwd(ctx, sessionId)
+  const agent = sessionId === undefined ? undefined : ctx.get('agents')?.get(sessionId as Agent['id'])
+  const localCwd = agent?.session.header.cwd
+  let sessionCwd = typeof localCwd === 'string' && localCwd.length > 0 ? localCwd : undefined
   if (sessionCwd === undefined && sessionId !== undefined) {
     const persistence = ctx.get?.('sessionPersistence') as {
       stat(id: string): Promise<{ header: { cwd?: unknown } } | undefined>
@@ -42,38 +37,20 @@ async function resolveInstructionScope(ctx: Context, sessionId: string | undefin
   const cards = detectAgentsFiles({ cwd })
   const contextId = revisionOf([cwd, ...cards.map((card) => card.fileId)].join('\n')).slice(0, 16)
   const context: InstructionContextView = { contextId, cwd, source: sessionCwd === undefined ? 'deploy-cwd' : 'session' }
-  return { context, cards }
+  return { context, cards, agent }
 }
 
 export async function readInstructions(ctx: Context, sessionId: string | undefined): Promise<BridgeValueMap['instructions']> {
-  const { context, cards } = await resolveInstructionScope(ctx, sessionId)
-  let agent: { ctx?: Context; session?: { deriveMessages?: () => unknown } } | undefined
-  try {
-    agent = sessionId === undefined ? undefined : (ctx.get?.('agents') as { get?: (id: string) => unknown } | undefined)?.get?.(sessionId) as typeof agent
-  } catch {}
-  let coordinator: { instructionPolicyOf?: (target: unknown, messages?: unknown[]) => Record<string, string[]> | undefined } | undefined
-  try { coordinator = agent?.ctx?.get?.(PRE_STEP_COORDINATOR_SERVICE) as typeof coordinator } catch {}
-  let localPolicy: Record<string, string[]> | undefined
-  let visibleMessages: unknown[] | undefined
-  try {
-    if (typeof agent?.session?.deriveMessages === 'function') {
-      const derived = agent.session.deriveMessages()
-      if (Array.isArray(derived)) visibleMessages = derived
-    }
-  } catch {}
-  try {
-    if (visibleMessages !== undefined) localPolicy = coordinator?.instructionPolicyOf?.(agent, visibleMessages)
-  } catch {}
-  const controlledFiles = new Set(Object.keys(localPolicy ?? {}))
-  const files = cards.map(readAgentsFileSnapshot).map(file => {
+  const { context, cards, agent } = await resolveInstructionScope(ctx, sessionId)
+  const coordinator = agent?.ctx && getService<ReturnType<typeof installPreStepCoordinator>>(agent.ctx, PRE_STEP_COORDINATOR_SERVICE)
+  const localPolicy = coordinator?.instructionPolicyOf(agent)
+  const files = cards.map(card => {
+    const file = readAgentsFileSnapshot(card)
     if (localPolicy === undefined) return file
-    const controlRules = localPolicy[file.fileId] ?? []
-    return controlledFiles.has(file.fileId)
-      ? { ...file, agentControl: { enabled: false, controlRules } }
-      : { ...file, agentControl: { enabled: true, controlRules: [] } }
+    const rules = localPolicy[file.fileId]
+    return { ...file, agentControl: { enabled: rules === undefined, controlRules: rules ?? [] } }
   })
-  const promptConfigs = agentsFileCardSpecs(files)
-  return { promptConfigs, instructions: { context, files, owner: { officialInstructions: null } } }
+  return { instructions: { context, files } }
 }
 
 type InstructionsRuntime = Pick<BridgeRuntime, 'deps' | 'scope' | 'schedulePublication' | 'ruleEdits'>
@@ -184,8 +161,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
         || ((record.edits !== undefined || record.activateRuleId !== undefined) && record.validateOnly !== true)
       const dir = writing ? tx.module.authorize() : tx.module.inspect()
       if (dir === undefined) return
-      if (typeof record.expectedModuleId !== 'string' || record.expectedModuleId === ''
-        || (base !== undefined && (record.compactEdit !== true || typeof base !== 'string' || !SHA256_HEX_RE.test(base)))
+      if ((base !== undefined && (record.compactEdit !== true || typeof base !== 'string' || !SHA256_HEX_RE.test(base)))
         || (record.edits !== undefined && !Array.isArray(record.edits))
         || (record.activateRuleId !== undefined && (typeof record.activateRuleId !== 'string' || record.activateRuleId.length === 0))
         || (record.validateOnly !== undefined && typeof record.validateOnly !== 'boolean')
@@ -232,7 +208,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           if (mode === 'retry') {
             await runtime.deps.refresh(moduleId, generation)
             publication = published()
-          } else if (mode === 'defer' && runtime.deps.scheduleRuleAdoption?.(moduleId, generation)) {
+          } else if (mode === 'defer' && runtime.deps.scheduleRuleAdoption?.(moduleId)) {
             publication = { persisted: true }
           } else {
             publication = await runtime.schedulePublication(moduleId)
@@ -279,7 +255,7 @@ export function instructionsRoutes(runtime: InstructionsRuntime) {
           ...(record.activateRuleId === undefined ? {} : { activateRuleId: record.activateRuleId as string }),
           ...(record.validateOnly === undefined ? {} : { validateOnly: record.validateOnly as boolean }),
         }, ruleEdits) : await readWorkbenchRules(dir, ruleEdits)
-        if (!writing && tx.editDir() !== dir) {
+        if (!writing && tx.module.directory() !== dir) {
           tx.write(409, { ok: false, code: 'module-changed', message: '目标模块已切换，请重新读取' })
           return
         }

@@ -4,7 +4,6 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { saveModuleParams } from './host/write-module.ts'
 import { scheduleWebSurfaceRepair } from './web-surface.ts'
 import { detectModels, invalidateModelCatalog, listAdvertisedModels } from './runtime/models.ts'
-import type { ModelDetection } from './runtime/models.ts'
 import { registerSettingsBridge } from './runtime/settings-bridge.ts'
 import { createClientHooks } from './runtime/client-hooks.ts'
 import { installSessionActivities } from './runtime/session-activities.ts'
@@ -47,7 +46,6 @@ export function apply(ctx: Context): void {
   ensureModuleSeed(modulesDir(), message => warn(ctx, message))
   ensureSkillSeed()
   let assembly: AgentAssemblyRuntime | undefined
-  const getModelsState = (): ModelDetection => detectModels(ctx)
   const refreshModuleRuntime = async (id?: string, generation?: string): Promise<void> => {
     if (id === undefined) await assembly?.refresh()
     else await assembly?.refreshModule(id, generation)
@@ -67,10 +65,9 @@ export function apply(ctx: Context): void {
   const clientHooks = createClientHooks()
   registerSettingsBridge(ctx, {
     clientHooks, knowledge,
-    models: getModelsState,
     moduleDirectory: (subject) => resolveRequestedModuleDir(modulesDir(), subject),
     refresh: refreshModuleRuntime,
-    scheduleRuleAdoption: (id, generation) => assembly?.adoptAtNextRequest(id, generation) ?? false,
+    scheduleRuleAdoption: id => assembly?.adoptAtNextRequest(id) ?? false,
     moduleGenerations: id => assembly?.moduleGenerations(id) ?? [],
     capabilityStatus: id => assembly?.capabilityStatus(id) ?? [],
     schedulePublication: id => assembly?.schedule(id),
@@ -86,7 +83,7 @@ export function apply(ctx: Context): void {
   registerTuiCommand(
     ctx,
     () => enabledModuleIds(modulesDir()).filter(id => moduleDirExists(modulesDir(), id)),
-    getModelsState,
+    () => detectModels(ctx),
     () => listAdvertisedModels(ctx),
     moduleId => resolveRequestedModuleDir(modulesDir(), moduleId),
     async (moduleId, key, value) => {

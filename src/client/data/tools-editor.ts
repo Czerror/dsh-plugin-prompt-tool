@@ -28,7 +28,7 @@ export function invalidateImportedTools(store: DraftsPort, moduleId: string): vo
 }
 
 export const readCustomTools = (moduleId: string, undeclared: boolean, t: PromptToolTranslate) =>
-  undeclared ? undefined : bridgeCall(t, 'customTools', { expectedModuleId: moduleId }, moduleId)
+  undeclared ? undefined : bridgeCall(t, 'customTools', { moduleId })
 
 const asToolDraft = (value: unknown): ToolDraft =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as ToolDraft : {}
@@ -63,7 +63,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     else if (deps.isCurrent()) deps.changed()
   }
   const readRemote = async (sequence: number): Promise<boolean> => {
-    const result = await deps.request({ expectedModuleId: moduleId })
+    const result = await deps.request({ moduleId })
     if (!isLatest(draft, sequence)) return false
     if (result.ok || result.code === MODULE_NOT_DECLARED) {
       draft.remote = result.ok ? { tools: result.value.customTools.map(asToolDraft), revision: result.value.revision } : { tools: [] }
@@ -179,7 +179,7 @@ export function createToolsEditor(moduleId: string, draft: ToolsEditorDraft, dep
     changed()
     try {
       const result = await deps.request(submitted
-        ? { customTools: submitted, expectedModuleId: moduleId, expectedRevision: draft.revision }
+        ? { customTools: submitted, moduleId, expectedRevision: draft.revision }
         : refreshOnly(moduleId))
       if (!isLatest(draft, sequence)) return undefined
       if (!result.ok) {
@@ -233,7 +233,7 @@ export async function insertToolTemplateIntoDraft(
   const draft = getToolsDraft(drafts, moduleId)
   const editor = createToolsEditor(moduleId, draft, {
     reader: { load: () => readCustomTools(moduleId, false, t) },
-    request: body => bridgeCall(t, 'customTools', body, moduleId),
+    request: body => bridgeCall(t, 'customTools', body),
     isCurrent: () => true,
     changed: () => draft.refresh?.(),
   })

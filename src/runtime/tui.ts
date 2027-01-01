@@ -20,7 +20,7 @@ function readModuleState(moduleDir: string): { params: Record<string, unknown>; 
   try {
     const spec = loadModuleMetadataSpec(moduleDir)
     const params = resolveModuleParams(spec)
-    const facts = resolveModuleFacts(spec, params, moduleDir)
+    const facts = resolveModuleFacts(spec, params)
     return { params: effectiveModuleParams(params, facts), hasData: facts.effectiveModules?.includes('module-data') === true }
   } catch {
     return { params: {}, hasData: false }
@@ -111,7 +111,7 @@ export function registerTuiCommand(
           if (request.action === 'status') {
             verify()
             if (Object.keys(request).some(key => key !== 'moduleId' && key !== 'action')) throw new Error('status 只接受 moduleId 和 action')
-            const { binding: _binding, ...summary } = owner.status(directory)
+            const summary = owner.status(directory)
             const assistedConsolidation = (ctx.get(MEMORY_CONTEXT_SERVICE) as { assistedStatus?: (id: string, agent: Agent) => Record<string, unknown> } | undefined)?.assistedStatus?.(request.moduleId, invocation.agent) ?? { state: 'unavailable', reason: '模块记忆运行时未装配' }
             return { kind: 'success', text: JSON.stringify({ ...summary, assistedConsolidation }) }
           }

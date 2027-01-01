@@ -14,7 +14,7 @@ export function engineGroupParamKeys(id: string): readonly EngineParamKey[] {
   })
 }
 
-export type ModuleSourceMode = 'explicit' | 'composition' | 'official' | 'unknown'
+export type ModuleSourceMode = 'explicit' | 'official' | 'unknown'
 
 export const MODULE_TOOL_CAPABILITIES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
   CAPABILITY_CATALOG.filter(row => row.moduleService).flatMap(row => row.tools.map(name => [name, row.legacy!])),

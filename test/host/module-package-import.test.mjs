@@ -25,7 +25,6 @@ function register() {
   const { ctx, handlers } = makeHarness()
   registerSettingsBridge(ctx, {
     ...idlePublication,
-    models: () => ({ available: true, providers: [] }),
   })
   return handlers
 }
@@ -398,7 +397,7 @@ test('旧原生角色片段按已保存的层设置装配能力', async () => {
   const preview = moduleImportPreview(PRESETS, [{ path: 'converted.yml', content }], { sourceKind: 'native-character' })
   assert.ok('prepared' in preview)
   const spec = preview.prepared.spec
-  const { modules } = await prepareDefinition(PRESETS, spec.id, join(PRESETS, spec.id), spec)
+  const { modules } = await prepareDefinition(join(PRESETS, spec.id), spec)
   assert.equal(modules.find(row => row.use === 'plugin.presentation')?.config.mainMode, 'native')
   assert.equal(modules.find(row => row.use === 'plugin.instruction-hint')?.config.enabled, true)
 })

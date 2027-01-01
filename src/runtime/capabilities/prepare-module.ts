@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { compileRulePlan, instantiateCompiledRules, type RuleAudience, type RulePlan } from '../../engine/rule-spec.ts'
 import { assertDiscoveryRows } from '../../engine/discovery.ts'
 import { resolveModuleDir } from '../../host/module-dirs.ts'
@@ -51,14 +50,12 @@ function requiredServices(modules: PreparedCapability[], rules: RulePlan) {
 }
 
 export async function prepareDefinition(
-  moduleRoot: string, moduleId: string, moduleDir: string, spec: ModuleSpec,
+  moduleDir: string, spec: ModuleSpec,
   dependOn?: (file: string) => void, previousPlan?: RulePlan,
 ): Promise<PreparedAssembly> {
+  const { id: moduleId } = spec
   const params = resolveModuleParams(spec)
-  const facts = resolveModuleFacts(spec, params, moduleDir, false, file => {
-    dependOn?.(file)
-    return readFileSync(file, 'utf8')
-  })
+  const facts = resolveModuleFacts(spec, params)
   if (facts.effectiveModules === null) throw new Error(`模块 ${moduleId} 的模块声明无效，无法配装`)
   const declaredRules = spec.rules ?? []
   const warnings: string[] = []
@@ -84,7 +81,7 @@ export async function prepareDefinition(
     }, previousPlan)
     const rules = ruleAudiences.size ? plan : []
     selection = selectCapabilities(spec, facts, warnings)
-    const modules = await prepareCapabilities(selection, moduleRoot)
+    const modules = await prepareCapabilities(selection)
     assertDiscoveryRows(rules, facts.effectiveModules, moduleId)
     return { moduleId, directory: moduleDir, variablesEnabled: spec.variablesEnabled,
       declaresRules: spec.capabilities?.some(row => row.use === 'plugin.rules') === true,
@@ -189,7 +186,7 @@ export async function prepareAssembly(
 ): Promise<PreparedAssembly> {
   const moduleDir = resolveModuleDir(moduleId, moduleRoot)
   restoreModuleRules(moduleDir)
-  const item = await prepareDefinition(moduleRoot, moduleId, moduleDir, loadModuleSpec(moduleDir))
+  const item = await prepareDefinition(moduleDir, loadModuleSpec(moduleDir))
   requireServices(item.services, hasService)
   return { ...item, rules: instantiateCompiledRules(item.rules) }
 }

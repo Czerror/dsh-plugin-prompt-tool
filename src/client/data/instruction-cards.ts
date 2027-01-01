@@ -1,56 +1,24 @@
 import type { PromptConfigDraft } from '../prompt-tool-types.ts'
-import type { PromptToolTranslate } from '../locales.ts'
 import type { InstructionPolicySnapshot } from '../../shared/instructions.ts'
 import type { InstructionDraftPool } from './instruction-drafts.ts'
-import { instructionFileIdOf } from './prompt-config-content.ts'
 import { resolveInstructionFilePolicy } from './instruction-policy.ts'
 
-function instructionPolicyFields(
-  resolved: { enabled: boolean; name?: string },
-): Partial<PromptConfigDraft> {
-  return {
-    enabled: resolved.enabled,
-    ...(resolved.name === undefined ? {} : { name: resolved.name }),
-  }
-}
-
-export function instructionShellsFrom(cards: readonly unknown[] | undefined): PromptConfigDraft[] {
-  if (!Array.isArray(cards)) return []
-  return cards.filter((config): config is PromptConfigDraft =>
-    config !== null && typeof config === 'object'
-    && instructionFileIdOf(config as PromptConfigDraft) !== undefined)
-}
-
 export function projectInstructionCards(
-  shells: readonly PromptConfigDraft[],
   pool: InstructionDraftPool,
   policy: InstructionPolicySnapshot,
-  t: PromptToolTranslate,
 ): PromptConfigDraft[] {
-  return shells.map((config) => {
-    const fileId = instructionFileIdOf(config)
-    if (fileId === undefined) return config
-    const resolved = resolveInstructionFilePolicy(policy.policy, fileId)
-    const draft = pool.drafts.find((entry) => entry.fileId === fileId)
-    if (draft === undefined) {
-      return {
-        ...config,
-        ...instructionPolicyFields(resolved),
-        text: '',
-        contentStatus: 'unreadable' as const,
-        contentMessage: t('instructions.noContent'),
-        contentDirty: undefined,
-        contentConflict: undefined,
-        contentSaving: undefined,
-      }
-    }
-    const message = draft.error ?? draft.message
+  if (pool.contextId === null) return []
+  return pool.drafts.filter(draft => draft.contextId === pool.contextId).map(draft => {
+    const { fileId, scope, path, displayPath, agentControl } = draft
     return {
-      ...config,
-      ...instructionPolicyFields(resolved),
+      id: `agents-file-${fileId}`,
+      sourceKind: 'instruction-file',
+      params: { fileId, scope, file: path, displayPath },
+      agentControl,
+      ...resolveInstructionFilePolicy(policy.policy, fileId),
       text: draft.content,
       contentStatus: draft.status,
-      contentMessage: message,
+      contentMessage: draft.error ?? draft.message,
       contentDirty: draft.content !== draft.savedContent,
       contentConflict: draft.conflict === true ? true : undefined,
       contentSaving: draft.saving === true ? true : undefined,

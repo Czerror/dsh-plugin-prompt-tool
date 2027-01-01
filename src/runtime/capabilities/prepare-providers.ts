@@ -1,5 +1,3 @@
-import { sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginContracts } from '../../engine/capabilities/options.ts'
@@ -18,7 +16,7 @@ export type CapabilityState = import('../../shared/bridge-contract.ts').Capabili
 
 export type CapabilityMount = {
   agent: Agent
-  sourceModuleId: string
+  moduleId: string
   sourceModuleDir: string
   recoveryState: ReturnType<typeof createGenerationRecoveryState>
   observeVisibility?(refresh: VisibilityObserver): void
@@ -81,7 +79,6 @@ export function selectCapabilities(spec: ModuleSpec, facts: ModuleFacts, warning
     if (id === 'tool-config-engine') {
       tools = compiled.filter(tool => tool.enabled !== false).map(tool => String(tool.name))
       config.tools = compiled
-      delete config.presetRoot
     }
     const disabledReason = facts.disabledRows?.includes(id) ? `当前平台 ${process.platform} 的组合配置已禁用 ${id}`
       : id === 'tool-config-engine' && !tools.length ? '尚无已启用的自定义工具' : undefined
@@ -101,7 +98,7 @@ const drivers: Record<string, () => Promise<EngineModule>> = {
   'memory-maintenance': () => import('../../engine/memory-maintenance.ts'),
 }
 
-export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>, moduleRoot: string): Promise<PreparedCapability[]> {
+export async function prepareCapabilities(selection: ReturnType<typeof selectCapabilities>): Promise<PreparedCapability[]> {
   if (selection.errors.length) throw new TypeError('invalid customTools: ' + selection.errors.join('; '))
   const prepared: PreparedCapability[] = []
   for (const request of selection.requests) {
@@ -118,14 +115,8 @@ export async function prepareCapabilities(selection: ReturnType<typeof selectCap
       continue
     }
     const driver = await drivers[id]!()
-    let config = request.config
-    if (id === 'tool-config-engine') {
-      const { tools, ...options } = config
-      options.resourceRoot = pathToFileURL(moduleRoot + sep).href
-      driver.configContract?.parse(options, id)
-      config = { ...options, tools }
-    } else driver.configContract?.parse(config, id)
-    prepared.push({ ...request, config, services: [...(driver.inject ?? [])], apply: driver.apply })
+    if (id !== 'tool-config-engine') driver.configContract?.parse(request.config, id)
+    prepared.push({ ...request, services: [...(driver.inject ?? [])], apply: driver.apply })
   }
   return prepared
 }

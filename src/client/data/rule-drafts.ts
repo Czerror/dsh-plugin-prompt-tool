@@ -260,7 +260,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     pending.checked = true
     draft.busy = 'read'; deps.changed()
     try {
-      const result = await draft.read(() => deps.request({ expectedModuleId: moduleId }))
+      const result = await draft.read(() => deps.request({ moduleId }))
       const request = pending.request
       if (request.createRule && ((!result.ok && result.code === 'module-not-declared' && request.expectedRulesAbsent)
         || (result.ok && validSnapshot(result.value) && draft.loaded && deepEqual(result.value.revisions, draft.revisions)))) {
@@ -346,7 +346,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     }
     try {
       const result = await draft.read(() => isLatest(draft, sequence) && deps.isCurrent()
-        ? deps.request({ expectedModuleId: moduleId }) : undefined)
+        ? deps.request({ moduleId }) : undefined)
       if (!isLatest(draft, sequence)) return false
       if (!result) {
         if (force && draft.loaded) {
@@ -463,7 +463,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     const compactEdit = activateRuleId === undefined && key !== undefined
       && edits.length === 1 && edits[0]!.previousId !== null && edits[0]!.rule !== null
       && edits[0]!.previousId === edits[0]!.rule.id && edits[0]!.settingsChanged !== true
-    const request = { expectedModuleId: moduleId, expectedRevisions, edits, ...(activateRuleId === undefined ? {} : { activateRuleId }),
+    const request = { moduleId, expectedRevisions, edits, ...(activateRuleId === undefined ? {} : { activateRuleId }),
       ...(compactEdit ? { compactEdit: true as const, baseDefinitionRevision: draft.definitionRevision } : {}) }
     draft.busy = 'save'
     if (!draft.retrySave || draft.retrySave.target === target || selected.some(entry => targeted(draft.retrySave?.target, entry.key))) clearFailure()
@@ -557,7 +557,7 @@ export function createRuleEditor(moduleId: string, draft: RulesDraft, deps: Rule
     return submit()
   }
   return { load, reconcile, patch, setEnabled, move, setComposing, add, remove,
-    create: (rule: RuleDefinition, rulesDeclared?: boolean) => create({ expectedModuleId: moduleId, createRule: structuredClone(rule),
+    create: (rule: RuleDefinition, rulesDeclared?: boolean) => create({ moduleId, createRule: structuredClone(rule),
       ...(draft.rulesDeclared !== true && rulesDeclared === false ? { expectedRulesAbsent: true as const } : {}) }),
     submit, submitRule, retryPublication, discard, changed, retry, get retryKind() { return retryKind() } }
 }

@@ -6,7 +6,7 @@ import { MEMORY_MAINTENANCE_SERVICE } from './service-names.ts'
 export const name = 'memory-maintenance'
 export const configContract = pluginContracts[name]
 
-interface MaintenanceOptions { agent?: Agent; sourceModuleId?: string; sourceModuleDir?: string }
+interface MaintenanceOptions { agent?: Agent; moduleId?: string; sourceModuleDir?: string }
 interface MaintenanceService {
   mount(ctx: Context, config: ReturnType<typeof configContract.parse>, options: MaintenanceOptions): () => void
 }

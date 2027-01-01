@@ -65,7 +65,6 @@ export interface BridgeTransaction {
   record: Record<string, unknown>
   write(status: number, body: unknown): void
   openEventStream(): ServerResponse
-  editDir(): string
 }
 
 export interface BridgeRouteSpec {
@@ -73,13 +72,8 @@ export interface BridgeRouteSpec {
   handle(tx: BridgeTransaction): Promise<void> | void
 }
 
-interface BridgeTransactionDeps {
-  editDir(req: IncomingMessage): string
-}
-
 export function bridgeTransaction(
   spec: BridgeRouteSpec,
-  deps: BridgeTransactionDeps,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const mode: BridgeBodyMode = spec.body ?? 'json'
   return async (req, res) => {
@@ -109,7 +103,6 @@ export function bridgeTransaction(
         handled = true
         return res
       },
-      editDir: () => deps.editDir(req),
     }
     try {
       await spec.handle(tx)

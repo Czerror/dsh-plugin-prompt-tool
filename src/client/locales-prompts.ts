@@ -1,5 +1,4 @@
 export const PROMPTS_ZH = {
-  'instructions.noContent': '未读取到该文件正文，已禁用保存',
   'instructions.missing': '文件不在当前工作区范围或已不存在',
   'instructions.stranded': '{count} 个指令文件已超出授权范围，未保存草稿仍保留。',
   'instructions.readFailed': '读取指令文件失败',
@@ -67,7 +66,6 @@ export const PROMPTS_ZH = {
   'form.section.content': '内容',
   'form.layer.label': '注入层',
   'form.strategy.label': '内容策略',
-  'form.kind.label': '配置类型',
   'form.role.label': '消息角色',
   'form.position.label': '拼接位置',
   'form.merge.label': '合并方式',
@@ -107,8 +105,6 @@ export const PROMPTS_ZH = {
   'strategy.static': '固定文本',
   'strategy.placeholder': '动态填充',
   'strategy.worldBook': '上下文激活',
-  'slotKind.ordered': '顺序配置',
-  'slotKind.anchor': '固定锚点',
   'role.user': '用户',
   'position.afterUser': '用户消息后',
   'position.beforeAll': '全部消息前',
@@ -196,7 +192,6 @@ export const PROMPTS_ZH = {
 } as const
 
 export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
-  'instructions.noContent': 'Saving is disabled because the file contents could not be read.',
   'instructions.missing': 'The file is outside this workspace or no longer exists.',
   'instructions.stranded': '{count} instruction files left the authorized scope. Unsaved drafts are kept.',
   'instructions.readFailed': 'Failed to read instruction files',
@@ -264,7 +259,6 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'form.section.content': 'Content',
   'form.layer.label': 'Injection layer',
   'form.strategy.label': 'Content strategy',
-  'form.kind.label': 'Config kind',
   'form.role.label': 'Message role',
   'form.position.label': 'Insert position',
   'form.merge.label': 'Merge mode',
@@ -304,8 +298,6 @@ export const PROMPTS_EN: Record<keyof typeof PROMPTS_ZH, string> = {
   'strategy.static': 'Static text',
   'strategy.placeholder': 'Dynamic fill',
   'strategy.worldBook': 'Context activation',
-  'slotKind.ordered': 'Ordered config',
-  'slotKind.anchor': 'Fixed anchor',
   'role.user': 'User',
   'position.afterUser': 'After the user message',
   'position.beforeAll': 'Before all messages',

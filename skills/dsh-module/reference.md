@@ -70,7 +70,7 @@ await read_data(file)
 
 - **记录**　省略 `resource` 时使用 `record`。写入记录需要真实会话。自定 `type`（最多 128 字节），正文 `text`、出处 `ref` 和 JSON 数据 `data` 各限 8 KiB。账本上限 8 MiB。用 `moduleId` 和稳定的条目 `id` 标识记录。追加后核对 `appended`。未结与交接分别传 `pending: true` 和 `handoff: true`。替代已有记录时附 `targetId`，标为失效时另传 `invalidate: true`。用 `list` 加 `view: pending` 核对未结事项，`close` 传 `targetId`、`outcome` 和 `reason`。
 - **查询**　`list` 默认查历史，按 `type`、`query` 或 `targetId` 筛选。每页 1–100 条，结果超出 64 KiB 时调低 `limit`。`recall` 加 `query` 按主题查询，`resume` 查交接和未结事项，`detail` 加 `targetId` 查详情。另启用 `plugin.retrieval` 可用 `search_sources` 搜索资料，用 `open_reference` 核对详情返回的 `reference`。
-- **维护**　`read_data` 的 `status` 查状态，`check` 查诊断，`pending` 查待整理记录。`write_data` 的 `consolidate` 传 `text` 和 `refs`，至少引用一个待整理的 `entryId`，`expectedRevision` 取 `pending` 的 `consolidationRevision`。`learn` 传 `text`、`layer` 和记录 `ref`，`expectedRevision` 取 `status` 的 `knowledge.learningRevision`。`assist` 请求一批辅助整理。
+- **维护**　`read_data` 的 `status` 查状态，`check` 查诊断，`pending` 查待整理记录。`write_data` 的 `consolidate` 传 `text` 和 `refs`，至少引用一个待整理的 `entryId`，`expectedRevision` 取 `pending` 的 `revision`。`learn` 传 `text`、`layer` 和记录 `ref`，`expectedRevision` 取 `status` 的 `knowledge.revision`。`assist` 请求一批辅助整理。
 - **变量**　`list` 可用 `query` 匹配键或值，`get` 指定 `key`。在同一作用域用 `set` 写字符串或 `delete` 删除当前值，原样传回读取的版本。`global` 影响同一安装的所有模块，`session` 限当前会话。写会话变量须等待持久化。
 - **文件**　路径相对模块根目录。可读写 `memory.md`、`data/` 下的普通 UTF-8 文件，`assets/` 只读。写入仅追加，传文本 `content` 或单行 JSON 对象 `entry`，二选一。单次追加最多 1 MiB。`data/` 单文件最多 8 MiB，其他文件最多 1 MiB。账本和私有记忆资料不能作为普通文件读写。
 

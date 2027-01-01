@@ -7,7 +7,7 @@ import { renderTemplate } from '../template-frame.ts'
 
 export interface PersonaEntry {
   id: string
-  sourceModuleId: string
+  moduleId: string
   action: Action & { prefix?: string; suffix?: string; complete?: boolean; includeRuntimeContext?: boolean; stripDefaultIdentity?: keyof typeof IDENTITIES; retiredFields?: string[] }
   rule: { id: string; definitionRevision?: string; variables?: Record<string, string>; variablesEnabled?: boolean }
 }
@@ -49,7 +49,7 @@ export function planPersonaActions(entries: PersonaEntry[], context: VariableCon
     let text
     try {
       text = declared.length === 0 ? base?.text ?? '' : declared.map(entry => renderTemplate({
-        sourceModuleId: entry.sourceModuleId, ruleId: entry.rule.id, id: `${entry.id}:${field}`,
+        moduleId: entry.moduleId, ruleId: entry.rule.id, id: `${entry.id}:${field}`,
         texts: [entry.action[field]!], variables: entry.rule.variables,
       }, context, { variableStore, enabled: entry.rule.variablesEnabled !== false, warn, preview })).filter(text => text.length > 0).join('\n\n')
     } catch (error) {
@@ -74,7 +74,7 @@ export function stripPersonaIdentity(assembly: PromptPresentation, plan: ReturnT
     const section = assembly.sections.find(value => value.name === name)
     const matched = !(target === 'preset' && plan!.customPrefix) && typeof section?.text === 'string' && (target === 'preset'
       ? section.text.startsWith(identity) && /^(?:\s|$)/.test(section.text.slice(identity.length)) : section.text === identity)
-    try { report?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${target}`, outcome: 'hit',
+    try { report?.({ moduleId: entry.moduleId, ruleId: entry.rule.id, channel: `persona:identity:${target}`, outcome: 'hit',
       identityOutcome: matched ? 'matched' : 'target-mismatch', definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId }) } catch {}
     if (matched) {
       const transform = (value: Section) => value?.name === name ? { ...value, text: section!.text.slice(identity.length) } : value

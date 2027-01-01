@@ -101,17 +101,17 @@ export function createModuleActions(deps: {
     enable: (id: string, enabled: boolean) => writeEnable({ id, enabled }),
     getEnableState: () => enableState,
     retryEnable,
-    readName: (id: string) => bridgeCall(t, 'moduleName', {}, id),
-    readCapabilities: (id: string) => bridgeCall(t, 'moduleCapability', { expectedModuleId: id }, id),
+    readName: (id: string) => bridgeCall(t, 'moduleName', { moduleId: id }),
+    readCapabilities: (id: string) => bridgeCall(t, 'moduleCapability', { moduleId: id }),
     replaceCapabilities: (id: string, capabilities: CapabilityDeclaration[], expectedRevision: string) => write(
-      () => bridgeCall(t, 'moduleCapability', { action: 'replace', capabilities, expectedRevision, expectedModuleId: id }, id)),
+      () => bridgeCall(t, 'moduleCapability', { action: 'replace', capabilities, expectedRevision, moduleId: id })),
     publishCapabilities: (id: string, expectedRevision: string) => write(
-      () => bridgeCall(t, 'moduleCapability', refreshOnly(id, { expectedRevision }), id)),
+      () => bridgeCall(t, 'moduleCapability', refreshOnly(id, { expectedRevision }))),
     rename: (id: string, name: string, expectedRevision: string) => write(
-      () => bridgeCall(t, 'moduleName', { name, expectedRevision, expectedModuleId: id }, id),
+      () => bridgeCall(t, 'moduleName', { name, expectedRevision, moduleId: id }),
       () => refresh(id)),
     open: (id: string) => bridgeCall(t, 'moduleOpen', { id }),
-    retryName: (id: string) => write(() => bridgeCall(t, 'moduleName', { refreshOnly: true }, id),
+    retryName: (id: string) => write(() => bridgeCall(t, 'moduleName', { moduleId: id, refreshOnly: true }),
       () => refresh(id)),
     retryClone: (id: string) => write(() => bridgeCall(t, 'moduleClone', { id, refreshOnly: true })),
     retryDuplicate: (id: string) => write(() => bridgeCall(t, 'moduleDuplicate', { id, refreshOnly: true })),

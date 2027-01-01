@@ -120,18 +120,17 @@ export function lifecycleRoutes(runtime: LifecycleRuntime) {
 
         if (record.refreshOnly === true) {
           if (record.name !== undefined) throw new ModuleNameError('refreshOnly 不能与改名混用')
-          if (record.expectedRevision !== undefined || record.expectedModuleId !== undefined) throw new ModuleNameError('refreshOnly 不接受写入版本')
+          if (record.expectedRevision !== undefined) throw new ModuleNameError('refreshOnly 不接受写入版本')
           const publication = await runtime.refresh(basename(dir))
           tx.write(200, { ok: true, value: { ...readModuleName(dir), ...publication } })
           return
         }
         if (record.name === undefined) {
-          if (record.expectedRevision !== undefined || record.expectedModuleId !== undefined) throw new ModuleNameError('读取名称不接受写入版本')
+          if (record.expectedRevision !== undefined) throw new ModuleNameError('读取名称不接受写入版本')
           tx.write(200, { ok: true, value: readModuleName(dir) })
           return
         }
-        if (record.expectedRevision === undefined || record.expectedModuleId === undefined) throw new ModuleNameError('保存名称必须提供 expectedRevision 和 expectedModuleId')
-        const value = writeModuleName(dir, record as { name: unknown; expectedRevision: unknown; expectedModuleId: unknown })
+        const value = writeModuleName(dir, { name: record.name, expectedRevision: record.expectedRevision })
         const publication = await runtime.schedulePublication(basename(dir))
         tx.write(200, { ok: true, value: { ...value, ...publication } })
       } catch (error) {

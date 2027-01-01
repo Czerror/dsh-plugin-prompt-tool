@@ -112,7 +112,7 @@ export function prepareReadLimits(entries: ReadEntry[], frame: ReadFrame, previe
   const observations = entries.map<RuleOutcomeReport>(entry => {
     const hit = actionMatches(entry, frame)
     const outcome = hit ? 'hit' : frame.actionOutcomes.get(entry) ?? 'miss'
-    return { moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: 'host:file-read-limits', outcome,
+    return { moduleId: entry.moduleId, ruleId: entry.rule.id, channel: 'host:file-read-limits', outcome,
       identityOutcome: hit ? 'matched' : outcome === 'unavailable' ? 'condition-unavailable' : outcome === 'error' ? 'error' : 'condition-miss',
       definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: frame.subject?.agent?.id,
       ...(outcome === 'unavailable' ? { reason: plan.conflicts.size > 0 ? `file-read-limits ${[...plan.conflicts].join(', ')} conflict` : status.reason } : {}) }

@@ -13,10 +13,9 @@ import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readLedgerIndex } from '../host/memory-ledger.ts'
 import { identity as moduleIdentity } from '../host/memory-root.ts'
-import { latestHumanInput } from '../host/memory-writing.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
-import { MAX_ASSISTED_INPUT_TARGET } from '../shared/rules.ts'
-import { auxiliaryPrompt, customDispatches, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
+import { auxiliaryPrompt, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
+import { maintenanceConfig } from './memory-maintenance.ts'
 import { rootSession } from './memory-knowledge.ts'
 import { tryRunMaintenance, waitForAgentIdle } from './agent-idle.ts'
 import { createPushSessionActivityProducer } from './session-activities.ts'
@@ -24,16 +23,12 @@ import type { SessionActivityProducerItem } from './session-activities.ts'
 
 declare module '@deepseek-ai/dsh-llm/types' { interface LlmRequestPurposeMap { [MEMORY_ORGANIZE_TASK]: true; 'module-auxiliary': true } }
 const estimate = (text: string) => Math.max(1, Math.ceil(Buffer.byteLength(text, 'utf8') / 2))
-const limitsOf = (directory: string, inputTarget?: number): AssistedLimits => {
-  const config = readModuleFacts(directory).effectiveConfigs?.['memory-maintenance'] ?? {}
-  const number = (key: string, fallback: number, max = fallback) => {
-    const value = config[key] ?? fallback
-    if (!Number.isSafeInteger(value) || (value as number) < 1 || (value as number) > max) throw new Error('辅助整理预算参数非法：' + key)
-    return value as number
-  }
+const limitsOf = (directory: string, agent: Agent, inputTarget?: number): AssistedLimits => {
+  const config = maintenanceConfig(readModuleFacts(directory), agent)
   return {
-    inputTarget: inputTarget ?? number('assistedInputTarget', 4096, MAX_ASSISTED_INPUT_TARGET), outputTokens: number('assistedOutputTokens', 1024),
-    timeoutMs: number('assistedTimeoutMs', 20000),
+    inputTarget: inputTarget ?? config.assistedInputTarget,
+    outputTokens: config.assistedOutputTokens,
+    timeoutMs: config.assistedTimeoutMs,
   }
 }
 const usageTokens = (usage: TokenUsage | undefined): number | undefined => {
@@ -130,7 +125,8 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
   }
 }
 
-export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowledgeOwner | undefined, source: (id: string, agent: Agent) => string) {
+export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowledgeOwner | undefined,
+  source: (id: string, agent: Agent) => string, readInput: (session: Agent['session']) => string | undefined) {
   const modelSlot = AuxiliaryModel.bindSlot(ctx, {
     // 宿主用槽 ID 保存用户指定的提供方、模型和推理等级。
     id: 'module-auxiliary',
@@ -262,20 +258,20 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       return { candidate, tokens: usageTokens(usage), failure }
     } finally { clearTimeout(timer) }
   }
-  const requestTask = async (id: string, agent: Agent, dispatch: CustomDispatch, boundary?: AbortSignal): Promise<void> => {
-    const { task, inputVariable, outputVariable } = dispatch
-    if (!active || running.has(id) || dispatch.signal.aborted || boundary?.aborted || ctx.fiber.signal.aborted) return
+  const requestTask = async (agent: Agent, dispatch: CustomDispatch, boundary: AbortSignal): Promise<void> => {
+    const { moduleId: id, task, inputVariable, outputVariable } = dispatch
+    if (!active || running.has(id) || dispatch.signal.aborted || boundary.aborted || ctx.fiber.signal.aborted) return
     const directory = source(id, agent)
     const snapshot = readModuleVariableMembers(directory)
     if (!snapshot.variablesEnabled || !Object.hasOwn(snapshot.variables, inputVariable)) return
     const text = snapshot.variables[inputVariable]
     if (!text?.trim()) return
     const prompt = auxiliaryPrompt(agent, id, task)
-    const limits = limitsOf(directory, dispatch.inputTarget)
+    const limits = limitsOf(directory, agent, dispatch.inputTarget)
     const inputTokens = estimate(prompt.text + text)
     const identity = moduleIdentity(directory)
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, ctx.fiber.signal, prompt.signal, dispatch.signal, ...(boundary ? [boundary] : [])])
+    const signal = AbortSignal.any([controller.signal, ctx.fiber.signal, prompt.signal, dispatch.signal, boundary])
     const job: AssistedJob = {
       id: randomUUID(), key: JSON.stringify([directory, agent.session.id, task, 'variable']), task, moduleId: id,
       rootSessionId: rootSession(ctx, agent).id, sessionId: agent.session.id, controller,
@@ -284,7 +280,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const valid = () => {
       signal.throwIfAborted()
       if (!active || source(id, agent) !== directory || moduleIdentity(directory) !== identity
-        || !customDispatches(agent, id, dispatch.trigger).some(item => item.signal === dispatch.signal)
+        || !dispatch.matches()
         || auxiliaryPrompt(agent, id, task).signal !== prompt.signal) throw new Error('辅助任务条件已变化')
     }
     await start(agent, job, async () => {
@@ -336,10 +332,10 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
   const identity = (id: string, agent: Agent) => {
     const directory = source(id, agent), owner = knowledge()
     if (!owner) throw new Error('共享记忆持久状态不可用')
-    const access = owner.status(directory)
+    const access = owner.status(directory, 'assisted')
     if (access.state === 'unavailable') throw new Error('模块记忆状态不可用')
     const root = rootSession(ctx, agent)
-    const key = JSON.stringify([directory, access.binding?.assistedIdentity ?? access.binding?.moduleIdentity ?? moduleIdentity(directory), root.id])
+    const key = JSON.stringify([directory, access.assistedIdentity ?? moduleIdentity(directory), root.id])
     return { directory, owner, access, root, key }
   }
   const status = (id: string, agent: Agent): Record<string, unknown> => {
@@ -362,7 +358,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     lifetime.throwIfAborted()
     const initial = identity(id, agent), { directory, owner, root, key } = initial
     if (initial.access.continuity?.enabled === false) throw new Error(initial.access.continuity.guidance)
-    const messageId = latestHumanInput(root)
+    const messageId = readInput(root)
     if (!active) throw new Error('辅助整理已释放')
     const busy = running.get(id)
     if (busy) return busy.key === key ? status(id, agent) : { state: 'deferred', reason: '该模块正在其他会话整理。' }
@@ -372,7 +368,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, lifetime, prompt.signal, ...(dispatch ? [dispatch.signal] : [])])
     const full = mode === 'full' ? {
-      remaining: reviewOrder(directory), previousPublications: initial.access.binding?.publications?.length ?? 0,
+      remaining: reviewOrder(directory), previousPublications: initial.access.publicationCount ?? 0,
     } : undefined
     let previousSummary: string | undefined
     const observation: Record<string, unknown> = {
@@ -390,7 +386,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       },
     }
     const activityStarted = performance.now()
-    let previousId: string | undefined, expectedRevision = initial.access.consolidationRevision
+    let previousId: string | undefined, expectedRevision = initial.access.revision
     let processed = 0, previousCount = Infinity, totalTokens = 0, estimated = false
     let fault: string | undefined
     const abort = (reason: string) => controller.abort(new Error(reason))
@@ -439,14 +435,14 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       const verifyRevision = () => {
         valid()
         const next = identity(id, agent)
-        if (next.key !== key || next.access.consolidationRevision !== expectedRevision) {
+        if (next.key !== key || next.access.revision !== expectedRevision) {
           abort('待整理记录已变化')
           signal.throwIfAborted()
         }
       }
       try {
         verifyRevision()
-        const jobLimits = limitsOf(directory, dispatch?.inputTarget)
+        const jobLimits = limitsOf(directory, agent, dispatch?.inputTarget)
         const records = full?.remaining ?? pendingIds()
         const count = records.size
         if (!count) {
@@ -570,7 +566,7 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
           return
         }
         if (signal.aborted) return
-        expectedRevision = typeof result.consolidationRevision === 'string' ? result.consolidationRevision : owner.status(directory).consolidationRevision
+        expectedRevision = typeof result.revision === 'string' ? result.revision : owner.status(directory).revision
         previousCount = count
         setState('preparing')
       } catch {
@@ -602,10 +598,12 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
         measureActivity()
       }
     })
-    void work.catch(() => {
+    const settled = work.catch(() => {
       if (running.get(id) === job) running.delete(id)
       if (!signal.aborted) block('failed', '整理材料准备失败。')
     })
+    // 自动整理完成并释放模块后才能继续同一通道，手动调用立即返回活动状态。
+    if (dispatch) await settled
     return status(id, agent)
   }
   const waiting = new WeakMap<Agent['session'], AbortController>()

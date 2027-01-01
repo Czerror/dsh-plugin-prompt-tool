@@ -41,7 +41,7 @@ export function registerDataTools(
         '读取或检索模块数据。resource=file 传 path 读取 memory.md、assets/ 或 data/ 文件。resource=variable 传 scope，list 可用 query 匹配键或值，get 传 key，写入前保留 revisions。',
         '默认 resource=record。list 按 type、query 或 targetId 查历史，view=pending 查未结。supersededBy、invalidatedBy、closedBy 指向后续记录。',
         'recall 加 query 查有效记录，resume 查交接和未结，最多三条。detail 加 targetId 看摘要和来源，reference 可交给 open_reference。完整数据用 list 查。',
-        'status 查状态、版本和整理进度。check 只读诊断。pending 查待整理记录及 consolidationRevision，limit 为 1–50。分页保持筛选条件和 limit，传 cursor=nextCursor。',
+        'status 查状态、版本和整理进度。check 只读诊断。pending 查待整理记录及 revision，limit 为 1–50。分页保持筛选条件和 limit，传 cursor=nextCursor。',
       ].join('\n'),
       parameters: {
         ...parameters, action: { type: 'string', enum: DATA_READ_ACTIONS },
@@ -52,7 +52,7 @@ export function registerDataTools(
         schema: { type: 'object', additionalProperties: false, properties: {
           ...results, content: { type: 'string' }, bytes: { type: 'integer' }, variables: object, sources: object,
           entries: { type: 'array', items: object }, total: { type: 'integer' }, nextCursor: { type: 'string' },
-          revision: { type: 'string' }, consolidationRevision: { type: 'string' },
+          revision: { type: 'string' },
           observation: { type: 'json' }, knowledge: object, recording: object,
         } },
         render: (args, value) => {
@@ -99,9 +99,9 @@ export function registerDataTools(
         '写入模块数据。resource=file 传 path 向 memory.md 或 data/ 追加 content 文本或 entry 对象。resource=variable 传 scope、key 和expectedRevisions（传入 read_data 返回的 revisions），set 传字符串 value，delete 删除当前范围的值。',
         '默认 resource=record。append 传自定义分类 type、正文 text，可附 JSON 数据 data、出处 ref。作者和时间由宿主提供。pending=true 标记未结，handoff=true 标记交接。',
         'append 附 targetId 替代旧记录，另附 invalidate=true 使其失效。close 传 targetId、结果 outcome 和原因 reason 收口。',
-        'consolidate 提交 text 和 refs，至少引用一条待整理 entryId，expectedRevision 取 pending 的 consolidationRevision。用 publication 核对进度。',
+        'consolidate 提交 text 和 refs，至少引用一条待整理 entryId，expectedRevision 取 pending 的 revision。用 publication 核对进度。',
         'assist 默认整理一批待处理记录。手动传 full=true 分批重审全部有效记录，包括已整理的记录。由模块提示词指导辅助模型保留或移除，进度查 read_data status 的 assistedConsolidation。',
-        'learn 提交 text、自定义分层 layer 和记录 ref，可用 refs 补充来源，previous 指定替换的同层条目 ID。expectedRevision 取 status 的 knowledge.learningRevision。assessment.decision=adopt 时采纳，其余保留为候选。',
+        'learn 提交 text、自定义分层 layer 和记录 ref，可用 refs 补充来源，previous 指定替换的同层条目 ID。expectedRevision 取 status 的 knowledge.revision。assessment.decision=adopt 时采纳，其余保留为候选。',
       ].join('\n'),
       parameters: {
         ...parameters, action: { type: 'string', enum: DATA_WRITE_ACTIONS },

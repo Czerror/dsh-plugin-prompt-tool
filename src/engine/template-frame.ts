@@ -6,7 +6,7 @@ import type { PromptConfig, VariableAdapter, VariableContext, VariableSnapshot, 
 import type { WarnOnce } from './shared.ts'
 
 export type { VariableAdapter as TemplateVariableStore }
-export type TemplateConfig = Pick<PromptConfig, 'id' | 'ruleId' | 'texts' | 'sourceModuleId' | 'variableStore'> & { variables?: Record<string, string> }
+export type TemplateConfig = Pick<PromptConfig, 'id' | 'ruleId' | 'texts' | 'moduleId' | 'variableStore'> & { variables?: Record<string, string> }
 interface TemplateOptions {
   variableStore?: VariableAdapter
   enabled?: boolean
@@ -39,7 +39,7 @@ export function templateExecutionKey(agent?: VariableContext['agent'], signal?: 
 }
 
 function templateCard(config: TemplateConfig, { agent, signal }: VariableContext, options: TemplateOptions) {
-  const identity = JSON.stringify([config.sourceModuleId, config.ruleId, config.id])
+  const identity = JSON.stringify([config.moduleId, config.ruleId, config.id])
   const execution = options.preview === true || options.enabled === false ? undefined : templateExecutionKey(agent, signal)
   if (!agent || execution === undefined) return { identity, frame: undefined }
   let frame = frames.get(agent)
@@ -64,14 +64,14 @@ function* templateExecution(
     if (!entry.pending) return
     try {
       if (!variableStore?.publish) throw new Error('Variable publication adapter unavailable')
-      variableStore.publish(config.sourceModuleId!)
+      variableStore.publish(config.moduleId!)
       entry.pending = false
     } catch (error) { warn(`Template ${config.id}: variables saved; publication pending: ${error instanceof Error ? error.message : String(error)}`) }
   }
   if (previous?.inFlight || previous?.text !== undefined) {
     const entry = previous.inFlight ? (yield previous.inFlight) as Entry & { text: string } : previous
     signal?.throwIfAborted()
-    if (variableStore?.read(config.sourceModuleId!, context).enabled === false) return disabledText()
+    if (variableStore?.read(config.moduleId!, context).enabled === false) return disabledText()
     entry.assertCurrent?.(context)
     if (typeof preview === 'function') preview(false, false, entry.assertCurrent)
     else publish(entry)
@@ -81,11 +81,11 @@ function* templateExecution(
   const samples = previous?.samples ?? initialSamples ?? new Map()
   if (!previous && !preview) frame?.cards.set(identity, { samples })
   for (let attempt = 0; attempt < 3; attempt++) {
-    const snapshot: VariableSnapshot = variableStore?.read(config.sourceModuleId!, context) ?? { module: config.variables ?? {}, global: {}, revisions: {} }
+    const snapshot: VariableSnapshot = variableStore?.read(config.moduleId!, context) ?? { module: config.variables ?? {}, global: {}, revisions: {} }
     if (snapshot.enabled === false) return disabledText()
     const result = evaluateTemplate(text, { module: snapshot.module, global: snapshot.global, sessionVariables: snapshot.session,
-      readRuntime: key => variableStore?.readRuntime?.(config.sourceModuleId!, key, context), session: agent?.session,
-      sourceId: `${config.sourceModuleId ?? ''}:${config.id}`, readOnly: !frame && !preview, samples })
+      readRuntime: key => variableStore?.readRuntime?.(config.moduleId!, key, context), session: agent?.session,
+      sourceId: `${config.moduleId ?? ''}:${config.id}`, readOnly: !frame && !preview, samples })
     const entry = { text: stripUnresolvedRefs(result.text).text, pending: false, assertCurrent: snapshot.assertCurrent }
     if (typeof preview === 'function') {
       preview(!!result.changes, result.reads.length > 0, snapshot.assertCurrent)
@@ -100,7 +100,7 @@ function* templateExecution(
       const expectedRevisions = Object.fromEntries([...domains].map(domain => [domain, snapshot.revisions[domain]]))
       if (snapshot.revisions.settings !== undefined) expectedRevisions.settings = snapshot.revisions.settings
       try {
-        let saved = variableStore.commit(config.sourceModuleId!, { scope: result.changes.scope, changes: result.changes.values, expectedRevisions }, context)
+        let saved = variableStore.commit(config.moduleId!, { scope: result.changes.scope, changes: result.changes.values, expectedRevisions }, context)
         if ('then' in saved) {
           if (!asynchronous) throw new TypeError('Synchronous template commit returned a Promise')
           saved = (yield saved) as CommitResult
@@ -115,7 +115,7 @@ function* templateExecution(
     if (result.changes) frame?.cards.set(identity, entry)
     if (entry.pending) warn(`Template ${config.id}: variables saved; publication pending`)
     signal?.throwIfAborted()
-    if (variableStore?.read(config.sourceModuleId!, context).enabled === false) return disabledText()
+    if (variableStore?.read(config.moduleId!, context).enabled === false) return disabledText()
     entry.assertCurrent?.(context)
     return entry.text
   }

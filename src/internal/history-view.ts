@@ -21,9 +21,7 @@ interface History {
   deriveEventMessage?(event: EventRecord): Message | null | undefined
   surface?: {
     nodes?: readonly number[]
-    replaceGeneration?: number
     contentGeneration?: number
-    deriveEventMessage?: History['deriveEventMessage']
   }
 }
 
@@ -61,8 +59,7 @@ export function conversationText(content: unknown) {
 
 export function messageProjector(input: unknown) {
   const session = input as History | undefined
-  const owner = typeof session?.deriveEventMessage === 'function' ? session : session?.surface
-  if (typeof owner?.deriveEventMessage === 'function') return owner.deriveEventMessage.bind(owner)
+  return session?.deriveEventMessage?.bind(session)
 }
 
 function projectMessages(input: unknown, events: readonly HistoryEvent[], visible: readonly HistoryEvent[]) {
@@ -84,13 +81,13 @@ export function visibleMessages(input: unknown) {
   return projectMessages(input, events, visibleEvents(input, events))
 }
 
-function snapshot(session: History | undefined, seq?: number, replace?: number, content?: number) {
+function snapshot(session: History | undefined, seq?: number, content?: number) {
   const events = historyEvents(session)
   const surface = session?.surface
   let visible: readonly HistoryEvent[] | undefined
   let messages: VisibleMessage[] | undefined
   return {
-    session, surface, seq, replace, content, events,
+    session, surface, seq, content, events,
     get visible() { return visible ??= visibleEvents(session, events) },
     get messages() { return messages ??= projectMessages(session, events, this.visible) },
   }
@@ -102,11 +99,11 @@ export function frameHistory(input: unknown, subject?: object) {
   const session = input as History | undefined
   if (!subject || subject === session || !session?.surface) return snapshot(session)
   const { seq, surface } = session
-  const { replaceGeneration: replace, contentGeneration: content } = surface
-  if (!Number.isSafeInteger(seq) || !Number.isSafeInteger(replace) || !Number.isSafeInteger(content)) return snapshot(session)
+  const content = surface.contentGeneration
+  if (!Number.isSafeInteger(seq) || !Number.isSafeInteger(content)) return snapshot(session)
   const old = frames.get(subject)
-  if (old && old.session === session && old.surface === surface && old.seq === seq && old.replace === replace && old.content === content) return old
-  const next = snapshot(session, seq, replace, content)
+  if (old && old.session === session && old.surface === surface && old.seq === seq && old.content === content) return old
+  const next = snapshot(session, seq, content)
   frames.set(subject, next)
   return next
 }

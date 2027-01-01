@@ -14,6 +14,7 @@ const { restoreModuleRules, assertModuleDefinitionFormat, loadValidatedModuleDef
 const { editModuleRuleContent, editModuleRules, readModuleRules } = await import('../../src/host/module-rules.ts')
 const { createModuleCapability, readModuleCapabilities, removeModuleCapability, replaceModuleCapabilities } = await import('../../src/host/module-capabilities.ts')
 const { duplicateUserModule, ensureModuleSeed } = await import('../../src/host/module-catalog.ts')
+const { readModuleFacts } = await import('../../src/host/module-params.ts')
 const { decodeAssetFile } = await import('../../src/host/import-source.ts')
 async function unpackExport({ id, content }) {
   const entries = await unpackZip(Buffer.from(content, 'base64'))
@@ -58,6 +59,23 @@ test('启用表损坏时拒绝跨模块互斥选择，保留原有规则状态',
   assert.equal(editModuleRules(dir, request).rules[0].enabled, true)
 })
 
+test('旧模块移除能力后保留参数，全局设置不能重新启用该能力', t => {
+  const id = 'legacy-hint'
+  const layerSettings = { 'pre-step': { instructionHintMessageTemplate: 'off' } }
+  const dir = fixture(id, source(id, { modules: ['instruction-hint'], layerSettings }))
+  restoreModuleRules(dir)
+  const config = join(home, '.prompt-tool', 'config.yml')
+  writeFileSync(config, 'layerSettings: { pre-step: { instructionHint: on } }', { flag: 'wx' })
+  t.after(() => unlinkSync(config))
+  const hint = readModuleFacts(dir).effectiveConfigs['instruction-hint']
+  assert.equal(hint.enabled, true)
+  assert.equal(hint.messageTemplate, 'off')
+  assert.equal(removeModuleCapability(dir, 'instruction-hint').changed, true)
+  assert.ok(!readModuleFacts(dir).effectiveModules.includes('instruction-hint'))
+  assert.deepEqual(loadValidatedModuleDefinition(dir).source.layerSettings, layerSettings)
+  assert.ok(readModuleCapabilities(dir).capabilities.some(row => row.use === 'plugin.rules'))
+})
+
 test('旧模块首次在目录添加能力时展示原有隐式声明，读取不写盘', () => {
   const options = fixture('legacy-params', source('legacy-params', {
     rules: [], layerSettings: {
@@ -99,6 +117,7 @@ test('能力声明独立导入、按版本编辑并从具名定义导出，拒�
   const id = 'declared-capabilities'
   const files = spec => [{ path: 'module.yml', content: JSON.stringify({ id, ...spec }) }]
   const capabilities = [{ use: 'official.filesystem', tools: ['read'] }]
+  assert.throws(() => moduleImportPreview(moduleRoot, files({ composition: 'rule-engine' }), {}))
   await install([{ path: 'module.yml', content: `id: ${id}\ncapabilities:\n  - use: official.filesystem # keep-read-note\n    tools: [read]\n` }], id)
   const dir = join(moduleRoot, id)
   assert.deepEqual(loadValidatedModuleDefinition(dir).source.capabilities, capabilities)

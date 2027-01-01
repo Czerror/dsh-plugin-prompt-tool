@@ -47,7 +47,7 @@ export const PARAMS_ZH = {
   'modules.layer.asset': '模块资产',
   'modules.layer.remove': '移除',
   'modules.layer.removeTitle': '移除「{id}」能力？',
-  'modules.layer.removeDesc': '将移除本模块的能力声明和行配置，相关参数失效。其他能力和本层配置不变。',
+  'modules.layer.removeDesc': '将移除本模块的能力声明，保留相关定义和参数。',
 
   'declare.add': '添加{name}',
   'declare.createHint': '保存首项后自动声明。',
@@ -100,7 +100,7 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.layer.asset': 'Module assets of this layer',
   'modules.layer.remove': 'Remove capability',
   'modules.layer.removeTitle': 'Remove the "{id}" capability?',
-  'modules.layer.removeDesc': 'Removes the declaration and row settings from this module. Its parameters stop applying. Other capabilities and layer settings stay unchanged.',
+  'modules.layer.removeDesc': 'Removes the capability declaration from this module and keeps its definitions and parameters.',
 
   'declare.add': 'Add {name}',
   'declare.createHint': 'Saving the first item declares this section.',

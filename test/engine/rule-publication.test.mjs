@@ -138,6 +138,60 @@ test('请求只改有效控制项，保留已选模型和推理强度并报告�
   assert.ok(reports.some(item => item.actionId === 'change' && item.outcome === 'unavailable'))
 })
 
+for (const [layer, collection, field] of [
+  ['system-section', 'sections', 'sectionName'],
+  ['runtime-context', 'contexts', 'contextName'],
+]) {
+  test(`${layer} 按配置顺序合并相邻文本，同名来源可独立撤回`, async t => {
+    const { agent, runtime } = await startRuleAgent(t)
+    const entries = async () => (await agent.ctx.systemPrompt.assemble({ agent, scope: agent }))[collection]
+    const initial = new Set((await entries()).map(entry => entry.name))
+    const contributions = async () => (await entries()).filter(entry => !initial.has(entry.name))
+    const texts = async () => (await contributions()).map(entry => entry.text)
+    const insert = (id, order, name) => ({ id, then: [{ id: 'insert', kind: 'inject-text',
+      config: { layer, order, text: id, mergeMode: 'merged', params: name ? { [field]: name } : {} } }] })
+    const publish = (moduleId, ...rules) => ({ moduleId, rules: compileRules(rules, { moduleId, configOrder: { A: 10, B: 20, C: 30 } }) })
+    runtime.replace([publish('b', insert('B', 25)), publish('a', insert('A', 15), insert('C', 15))])
+    assert.deepEqual(await texts(), ['A', 'B', 'C'])
+    const a = publish('a', insert('A', 15, 'shared'))
+    const b = publish('b', insert('B', 15, 'shared'))
+    runtime.replace([b, a])
+    assert.deepEqual(await texts(), ['A\n\nB'])
+    runtime.replace([b])
+    assert.deepEqual(await texts(), ['B'])
+    const c = publish('c', insert('C', 15, 'shared'))
+    runtime.replace([c, publish('b', insert('B', 15)), a])
+    assert.deepEqual(await texts(), ['A', 'B', 'C'])
+    runtime.replace([c])
+    assert.deepEqual((await contributions()).map(({ name, text }) => [name, text]), [['shared', 'C']])
+  })
+}
+
+test('同名运行上下文中各模块的记忆按实际快照独立确认投递', async t => {
+  const { moduleRoot } = isolatedHome('memory-context-')
+  const { installMemoryRuntime } = await import('../../src/runtime/memory-runtime.ts')
+  const { restoreModuleRules } = await import('../../src/host/module-slices.ts')
+  const { ctx, agent, runtime, run } = await startRuleAgent(t)
+  const ids = ['a', 'b']
+  for (const id of ids) {
+    const dir = join(moduleRoot, id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'module.yml'), JSON.stringify({ id, modules: ['module-data'], rules: [] }))
+    restoreModuleRules(dir)
+  }
+  const observation = installMemoryRuntime(ctx, { root: moduleRoot }, () => ids, () => undefined)
+  const insert = config => ({ id: 'row', then: [{ id: 'insert', kind: 'inject-text',
+    config: { layer: 'runtime-context', mergeMode: 'merged', params: { contextName: 'shared' }, ...config } }] })
+  runtime.replace([...ids.map(id => source(id, [insert({ strategy: 'placeholder', fill: 'memory-context', text: id })])),
+    source('c', [insert({ text: 'ordinary' }), fallback])])
+  await run()
+  const snapshot = agent.session.snapshotEvents().findLast(event => event.type === 'user/message' && event.data.source.kind === 'runtime-context')
+  for (const id of ids) {
+    const delivered = observation.check({ agent }, id).checks.find(check => check.name === 'context-delivered')
+    assert.equal(delivered.observedAt, new Date(snapshot.time).toISOString())
+  }
+})
+
 test('切换同模块的其他规则保留系统段的注册顺位，诊断仍使用装配时的设置版本', async t => {
   const { moduleRoot } = isolatedHome('rule-order-')
   const { createAgentAssembly } = await import('../../src/runtime/agent-assembly.ts')

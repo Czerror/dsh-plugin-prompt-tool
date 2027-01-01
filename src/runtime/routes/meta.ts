@@ -32,13 +32,7 @@ function readWorkbench(deps: BridgeDeps, builtinTemplates: ReturnType<typeof cre
 }
 
 function sessionExtras({ deps, scope }: MetaRuntime, active: ReturnType<typeof readWorkbench>['active']): BridgeSessionExtras {
-  const detection = deps.models()
-  const result: BridgeSessionExtras = {
-    modelsAvailable: detection.available,
-    providers: detection.providers,
-    modelsError: detection.error,
-    modelCatalog: peekModelCatalog(scope),
-  }
+  const result: BridgeSessionExtras = { modelCatalog: peekModelCatalog(scope) }
   try {
     const selection = deps.defaultModel?.()
     if (selection) {
@@ -95,7 +89,6 @@ export function metaRoutes(runtime: MetaRuntime) {
           overrides: { overrides: localOverrides(active?.spec.params) },
           globalParams,
           ...(variables === undefined ? {} : { variables }),
-          promptConfigs: { promptConfigs: snapshot.promptConfigs },
           instructions: snapshot.instructions,
           ...extras,
         } satisfies { ok: true; value: unknown } & BridgeBootstrapExtras & BridgeSessionExtras)

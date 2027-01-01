@@ -57,7 +57,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
     reading.set(entry, token)
     const baseline = entry.baseline
     try {
-      const result = await bridgeCall(t, 'paramOverrides', {}, moduleId)
+      const result = await bridgeCall(t, 'paramOverrides', { moduleId })
       if (reading.get(entry) !== token || entry.pending || entry.baseline !== baseline) return
       if (moduleId !== undefined && (!deps.isPresent(moduleId) || entries.get(moduleId) !== entry || !deps.declares(moduleId))) return
       if (!result.ok) {
@@ -83,7 +83,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
         if (!Object.keys(overrides).length) return
         const result = await (target.scope === 'global'
           ? bridgeCall(t, 'paramOverrides', { overrides })
-          : bridgeCall(t, 'paramOverrides', { overrides, expectedModuleId: target.moduleId }, target.moduleId))
+          : bridgeCall(t, 'paramOverrides', { overrides, moduleId: target.moduleId }))
         if (!result.ok) {
           if (entry.values[key] === submitted[key]) deps.showNotice('error', t('param.saveFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
           return
@@ -117,7 +117,7 @@ export function createParamEditor(deps: ParamEditorDependencies): ParamEditor {
       if (!entry.publicationPending) return
       const result = scope === 'global'
         ? await bridgeCall(t, 'paramOverrides', { refreshOnly: true })
-        : await bridgeCall(t, 'paramOverrides', refreshOnly(moduleId!), moduleId)
+        : await bridgeCall(t, 'paramOverrides', refreshOnly(moduleId!))
       if (!result.ok) {
         deps.showNotice('error', t('param.publishFailed', { reason: result.message ?? t('store.bridgeUnavailable') }))
         return

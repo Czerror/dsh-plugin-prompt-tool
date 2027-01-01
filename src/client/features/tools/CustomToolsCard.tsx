@@ -54,7 +54,7 @@ function useCustomToolsEditor(props: {
   const active = useRef(true)
   const owner = useMemo(() => createToolsEditor(moduleId, editor, {
     reader: { load: () => readCustomTools(moduleId, !editor.replaced && !sectionDeclared(moduleId, 'customTools'), t) },
-    request: (body) => bridgeCall(t, 'customTools', body, moduleId),
+    request: (body) => bridgeCall(t, 'customTools', body),
     isCurrent: () => active.current,
     changed: refresh,
     onDeclared: props.onDeclared,

@@ -29,7 +29,7 @@ interface ConfigField {
 interface NormalizeOptions extends PromptConfigCompileOptions {
   templatePresetRoot?: URL | string
   configOrder?: Readonly<Record<string, number>>
-  sourceModuleId?: string
+  moduleId?: string
 }
 
 type LayerParameter = { type: 'string' | 'boolean' | 'object' } | { type: 'enum'; values: readonly string[] }
@@ -131,7 +131,6 @@ export function getEngineMeta() {
     layers: [...KNOWN_LAYERS].sort(),
     injectionLayers: [...INJECTION_LAYERS],
     strategies: [...KNOWN_STRATEGIES].sort(),
-    slotKinds: [...KNOWN_SLOT_KINDS].sort(),
     positions: [...KNOWN_POSITIONS].sort(),
     dedupes: [...KNOWN_DEDUPES].sort(),
     promotions: [...KNOWN_PROMOTIONS].sort(),
@@ -158,12 +157,6 @@ export function assertLlmCallPatch(patch: unknown, label: string): asserts patch
         : key === 'stop' ? Array.isArray(value) && value.every(item => typeof item === 'string')
           : typeof value === 'string' && value.trim().length > 0
     if (!valid) throw new TypeError(`${label}.${key} has an invalid value`)
-  }
-}
-
-export function assertReplacePatch(patch: unknown, replace: unknown, label: string) {
-  if (replace === true && (!record(patch) || !patch.provider || !patch.model)) {
-    throw new TypeError(`${label} requires provider and model when replace=true`)
   }
 }
 
@@ -231,7 +224,6 @@ export const CONFIG_FIELDS: ConfigField[] = [
 
 export const INJECTION_DEFAULTS = Object.freeze({
   strategy: 'static',
-  configKind: 'ordered',
   ...Object.fromEntries(CONFIG_FIELDS.filter(rule => rule.field === 'mergeMode' || rule.field === 'position')
     .map(rule => [rule.field, rule.default])) as Pick<PromptConfig, 'mergeMode' | 'position'>,
 })
@@ -346,11 +338,14 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
         throw new TypeError(`${name}: ${label} unknown strategy ${JSON.stringify(strategy)}`)
       }
     }
-    const configKind = spec.configKind ?? INJECTION_DEFAULTS.configKind
+    const configKind = spec.configKind ?? 'ordered'
     if (typeof configKind !== 'string' || !KNOWN_SLOT_KINDS.has(configKind)) {
       throw new TypeError(`${name}: ${label} unknown configKind ${JSON.stringify(configKind)}`)
     }
     const layer = spec.layer ?? 'pre-step'
+    if (layer === 'pre-step' && spec.form === 'snapshot') {
+      throw new TypeError(`${name}: ${label} pre-step text cannot supply snapshot sections; use runtime-context`)
+    }
     if (layer === 'agent-request' || layer === 'llm-stream') throw new TypeError(`${name}: layer ${layer} is not an inject-text channel; use ${layer === 'agent-request' ? 'request-params' : 'stream-output'} action`)
     if (typeof layer !== 'string' || !KNOWN_LAYERS.has(layer)) {
       throw new TypeError(`${name}: ${label} unknown layer ${JSON.stringify(layer)} — known layers: ${[...KNOWN_LAYERS].sort().join(', ')}`)
@@ -386,7 +381,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       name: fields.name ?? spec.id,
       enabled: spec.enabled !== false,
       strategy,
-      configKind,
+      ...(bind && { configKind }),
       layer,
       group: fields.group,
       exclusive: fields.exclusive === true,
@@ -417,9 +412,9 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
       params,
     }
     const sequence = (Object.hasOwn(options.configOrder ?? {}, spec.id) ? options.configOrder![spec.id] : undefined)
-      ?? (typeof options.sourceModuleId === 'string' ? index * 10 : undefined)
+      ?? (typeof options.moduleId === 'string' ? index * 10 : undefined)
     if (sequence !== undefined) config.sequence = sequence
-    if (typeof options.sourceModuleId === 'string') config.sourceModuleId = options.sourceModuleId
+    if (typeof options.moduleId === 'string') config.moduleId = options.moduleId
     if (bind) config.resolve = bindResolver(config, options.strategyDir)
     else if (strategy !== 'static' && strategy !== CONTEXT_ACTIVATION_STRATEGY) bindResolver(config, options.strategyDir)
     return config

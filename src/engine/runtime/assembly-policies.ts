@@ -96,7 +96,7 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
     if (!preview) for (const entry of entries) {
       const outcome = frame.actionOutcomes.get(entry) ?? 'miss'
       if (entry.action.stripDefaultIdentity === undefined || outcome === 'hit') continue
-      try { options.onOutcome?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: `persona:identity:${entry.action.stripDefaultIdentity}`, outcome,
+      try { options.onOutcome?.({ moduleId: entry.moduleId, ruleId: entry.rule.id, channel: `persona:identity:${entry.action.stripDefaultIdentity}`, outcome,
         identityOutcome: outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
         definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id }) } catch {}
     }
@@ -105,7 +105,7 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
     const plan: PersonaPlan = planPersonaActions(selected, context, prompt, options.persona, options.variableStore, warnOnce, preview)
     if (!preview) plan.instructionsObservations = entries.filter(entry => entry.action.retiredFields?.includes('instructionsMaxBytes')).map(entry => {
       const outcome = frame.actionOutcomes.get(entry) ?? 'miss'
-      return { moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: 'persona:instructions',
+      return { moduleId: entry.moduleId, ruleId: entry.rule.id, channel: 'persona:instructions',
         outcome: outcome === 'hit' ? 'unavailable' : outcome,
         identityOutcome: outcome === 'hit' ? 'condition-unavailable' : outcome === 'error' ? 'error' : 'condition-miss',
         definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id,
@@ -142,7 +142,7 @@ export function assemblyPolicies(ctx: Context, { options, warnOnce, assemblyFram
       const conflict = conflicts.has(`${entry.action.tool}/${entry.action.provider}`)
       const outcome = conflict ? 'unavailable' : frame.actionOutcomes.get(entry) ?? 'miss'
       const status = subagentParamsStatus(ctx, entry.action, context)
-      return { moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: 'subagent:params', outcome,
+      return { moduleId: entry.moduleId, ruleId: entry.rule.id, channel: 'subagent:params', outcome,
         identityOutcome: outcome === 'hit' ? 'matched' : outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
         definitionRevision: entry.rule.definitionRevision, actionId: entry.id, agentId: context.agent?.id,
         ...(outcome === 'unavailable' ? { reason: conflict ? `委派深度 maxDepth conflict: ${entry.action.tool}/${entry.action.provider}` : status.reason } : {}) }

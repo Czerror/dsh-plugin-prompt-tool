@@ -174,7 +174,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     services: [],
     degrade: ACTION_DEGRADE.keep,
     timing: 'agent/request 的下游结算之后（`await next()` 拿到已冻结的 LlmCallConfig 再改写）。',
-    note: '按声明修改宿主请求配置；unset 只删除与声明值匹配的字段。',
+    note: '可修改 temperature、maxTokens 和 stop。replace 只替换这些控制项，unset 只删除与声明值匹配的字段。模型和推理强度由宿主在步骤准备时确定。',
   },
   'stream-output': {
     example: { mode: 'pass', text: '' },
@@ -230,7 +230,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
       + '**永不吞上下文**：异常一律返回未过滤的 decision（`expose-all`）。',
   },
   'instruction-policy': {
-    example: { fileIds: ['AGENTS.md'], intro: 'Instructions from the workspace.' },
+    example: { intro: 'Instructions from the workspace.' },
     prepare: prepareInstructionPolicy, stages: ['instruction-policy'] as const,
     title: '当前 Agent 指令卡控制',
     fields: ['fileIds', 'intro'],
@@ -238,7 +238,7 @@ export const ACTIONS = indexDefinitions('规则动作', Object.entries({
     services: [],
     degrade: ACTION_DEGRADE.exposeAll,
     timing: '仅在当前真实 Agent 的官方指令消息中关闭声明的既有 fileId；持久策略与原文件不变。',
-    note: '只叠加关闭贡献或转换准确导语，不提供强制开启或正文复制；身份与分段无法确认时原样放行。',
+    note: '导语按规则顺序拼接。fileIds 使用指令卡的文件 ID。身份与分段无法确认时原样放行。',
   },
   activity: {
     example: { operation: 'set', activityId: 'progress', state: 'pending', status: 'attention' },
@@ -290,8 +290,12 @@ export const ACTION_KINDS = Object.freeze(Object.fromEntries(
 
 export const ACTION_EXAMPLES = Object.fromEntries(Object.entries(ACTIONS).map(([kind, definition]) => [kind, definition.example]))
 
-const COMMON_ACTION_FIELDS = ['id', 'kind', 'channelOrder', 'waterfallPosition', 'maxPerTurn']
+const COMMON_ACTION_FIELDS = ['id', 'kind', 'channelOrder', 'maxPerTurn']
 
 export const ACTION_FIELDS = Object.freeze(Object.fromEntries(
-  Object.entries(ACTION_KINDS).map(([kind, meta]) => [kind, new Set([...COMMON_ACTION_FIELDS, ...meta.fields])]),
+  Object.entries(ACTION_KINDS).map(([kind, meta]) => {
+    const fields = new Set([...COMMON_ACTION_FIELDS, ...meta.fields])
+    if (kind !== 'auxiliary-dispatch' && kind !== 'auxiliary-prompt') fields.add('waterfallPosition')
+    return [kind, fields]
+  }),
 ))

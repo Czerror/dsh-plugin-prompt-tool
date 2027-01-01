@@ -32,7 +32,6 @@ export function preStepRegistrations(ctx: Context, options: MountRuleSourcesOpti
   const registrations = new Map<string, () => void>()
   let registeredCoordinator = initialCoordinator
   let active = true
-  const memo = new Map<string, Set<string>>()
   let releaseMemo: (() => void) | undefined, releaseFallback: (() => void) | undefined
   let stopWatching: (() => void) | undefined
   const register = (coordinator: Coordinator, source: PreStepSource) => {
@@ -43,16 +42,15 @@ export function preStepRegistrations(ctx: Context, options: MountRuleSourcesOpti
     releaseMemo?.()
     releaseFallback?.()
     releaseMemo = releaseFallback = undefined
-    memo.clear()
   }
   const ensureFallback = () => {
     releaseFallback ??= ctx.on('agent/pre-step', async (payload, next) => {
       if (!standalone.size) return next()
-      releaseMemo ??= ctx.on('session/event', (session, event) => confirmDelivered(memo, session, event))
+      releaseMemo ??= ctx.on('session/event', confirmDelivered)
       const sources = [...standalone.values()]
       const decision = await next()
       if (!active) return decision
-      return runPreStepBatch({ sources, ctx, payload, agent: payload?.agent, decision, memo, warnOnce })
+      return runPreStepBatch({ sources, ctx, payload, agent: payload?.agent, decision, warnOnce })
     }, { prepend: true })
   }
   const syncCoordinator = () => {

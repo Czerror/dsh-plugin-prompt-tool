@@ -27,7 +27,7 @@ async function readBridgeResponse<T, E = unknown>(t: PromptToolTranslate, respon
   return { ok: false, code: 'bridge-response-unknown', message: t('bridge.invalid', { status }) }
 }
 
-type BridgePayload = { body: unknown; subject?: string } | { file: Blob; fileName: string }
+type BridgePayload = { body: unknown; moduleId?: string } | { file: Blob; fileName: string }
 
 export async function sendBridge<T, E = unknown>(t: PromptToolTranslate, path: string, payload: BridgePayload): Promise<BridgeResult<T, E>> {
   try {
@@ -41,7 +41,7 @@ export async function sendBridge<T, E = unknown>(t: PromptToolTranslate, path: s
       body: JSON.stringify(payload.body ?? {}),
       headers: {
         'content-type': 'application/json',
-        ...(payload.subject === undefined ? {} : { [EDIT_TARGET_HEADER]: payload.subject }),
+        ...(payload.moduleId === undefined ? {} : { [EDIT_TARGET_HEADER]: payload.moduleId }),
       },
     }
     const response = await fetch(SETTINGS_BRIDGE_PREFIX + path, { method: 'POST', headers, body })

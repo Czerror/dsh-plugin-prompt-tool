@@ -90,7 +90,7 @@ export function registerRepeatCompaction(agent: Agent | undefined, ctx: Context,
         if (entry.action.capability === 'repeat-tool-reminder') repeatSessions.add(session)
         if (entry.action.capability === 'compaction-tool-result-pruner') {
           if (prunerRelease.available?.(subject) === true) prunerBlockedSessions.add(session)
-          else { try { onOutcome?.({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, actionId: entry.id, channel: 'host:compaction-tool-result-pruner', outcome: 'unavailable', identityOutcome: 'condition-unavailable', reason: 'official toolResultPruner injection unavailable' }) } catch {} }
+          else { try { onOutcome?.({ moduleId: entry.moduleId, ruleId: entry.rule.id, actionId: entry.id, channel: 'host:compaction-tool-result-pruner', outcome: 'unavailable', identityOutcome: 'condition-unavailable', reason: 'official toolResultPruner injection unavailable' }) } catch {} }
         }
       }
     },

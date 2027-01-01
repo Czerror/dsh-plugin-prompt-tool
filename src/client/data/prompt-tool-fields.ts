@@ -12,7 +12,7 @@ export type SharedParamKey = EngineParamKey
 export const SHARED_PARAM_KEYS = ENGINE_PARAM_KEYS
 
 const META_LIST_KEYS = [
-  'layers', 'strategies', 'slotKinds', 'positions', 'dedupes', 'promotions',
+  'layers', 'strategies', 'positions', 'dedupes', 'promotions',
   'audienceModes', 'modelScopes', 'roles', 'mergeModes', 'fills', 'subjects',
 ] as const satisfies readonly MetaListKey[]
 

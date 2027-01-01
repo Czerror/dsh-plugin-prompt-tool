@@ -62,13 +62,13 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   assert.ok(ctx.commands.find(agent, 'prompt-tool'))
   const message = send(agent.session, '今后长期使用中文回答')
   const record = await owner.record(dir, agent.session.id, 'record-1', origin => appendMemoryLedger(dir, { type: 'fact', text: '长期使用中文回答' }, { sessionId: agent.session.id, signal, origin }), signal)
-  assert.equal((await owner.learn(dir, { text: '长期使用中文回答', layer: 'expression', assessment: { decision: 'adopt' }, ref: record.reference.entryId, expectedRevision: owner.status(dir).learningRevision }, signal)).state, 'adopted')
-  const summary = await owner.consolidate(dir, agent.session.id, { expectedRevision: owner.status(dir).consolidationRevision,
+  assert.equal((await owner.learn(dir, { text: '长期使用中文回答', layer: 'expression', assessment: { decision: 'adopt' }, ref: record.reference.entryId, expectedRevision: owner.status(dir).revision }, signal)).state, 'adopted')
+  const summary = await owner.consolidate(dir, agent.session.id, { expectedRevision: owner.status(dir).revision,
     refs: [record.reference.entryId], text: 'SHARED SUMMARY' }, signal)
   assert.equal(summary.state, 'published')
   const recall = () => owner.recall(dir, id, { action: 'recall', query: 'SHARED SUMMARY' }).total
   assert.equal(recall(), 1)
-  const before = owner.status(dir).binding
+  const before = owner.status(dir, 'binding').binding
   const budgetKey = JSON.stringify([dir, before.moduleIdentity, agent.session.id])
   const limits = { inputTarget: 10, outputTokens: 10, timeoutMs: 10 }
   const reserved = await owner.assisted.reserve(budgetKey, message.data.id, 10, limits)
@@ -79,7 +79,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const staleImport = JSON.parse((await runImport('reject.md')).text)
   await owner.record(dir, agent.session.id, 'record-2', origin => appendMemoryLedger(dir, { type: 'fact', text: '预览后新增记录' }, { sessionId: agent.session.id, signal, origin }), signal)
   assert.equal((await runImport('reject.md', staleImport.revision)).kind, 'error')
-  const preserved = owner.status(dir).binding, oldDefinition = readModuleDefinitionExport(dir).text
+  const preserved = owner.status(dir, 'binding').binding, oldDefinition = readModuleDefinitionExport(dir).text
   const { ctx: files, agent: writer } = await startRuleAgent(t)
   const target = (exec, moduleId) => resolveModuleToolTarget(exec, userModulesDir(), () => [id, 'catalog-fixture'], moduleId)
   t.after(registerModuleFileTools(writer.ctx, { target }))
@@ -97,7 +97,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const failedImport = JSON.parse((await runImport('reject.md')).text)
   assert.equal((await runImport('reject.md', failedImport.revision)).kind, 'error')
   assert.equal(existsSync(join(dir, 'data', 'reject.md')), false)
-  assert.deepEqual(owner.status(dir).binding, preserved)
+  assert.deepEqual(owner.status(dir, 'binding').binding, preserved)
   assert.equal(concurrent.isError, true, '交接尚未提交，不能确认可能随回滚丢失的追加')
   assert.equal(unrelated.value?.appended, true, '其他模块仍可追加')
   assert.equal(readFileSync(join(catalogDir, path), 'utf8'), 'ACK\n')
@@ -105,15 +105,15 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   assert.equal((await append(id)).value?.appended, true)
   assert.equal(readFileSync(join(dir, path), 'utf8'), 'ACK\n', '回滚后重试只写一行')
   failure.mock.restore()
-  assert.deepEqual(owner.status(dir).binding, preserved, '持久失败恢复原目录身份和完整绑定')
+  assert.deepEqual(owner.status(dir, 'binding').binding, preserved, '持久失败恢复原目录身份和完整绑定')
   assert.equal(readModuleDefinitionExport(dir).text, oldDefinition)
   const assertPreserved = previous => {
-    const after = owner.status(dir).binding
+    const after = owner.status(dir, 'binding').binding
     assert.notEqual(after.moduleIdentity, previous.moduleIdentity)
     assert.notEqual(after.identity, previous.identity, '模块内记忆目录身份随受控目录交换')
     for (const key of ['enabled', 'publications', 'learning']) assert.deepEqual(after[key], previous[key], key)
   }
-  const beforeImport = owner.status(dir).binding, name = 'external.md'
+  const beforeImport = owner.status(dir, 'binding').binding, name = 'external.md'
   writeFileSync(join(home, name), 'NEW')
   const importPreview = JSON.parse((await runImport(name)).text)
   assert.deepEqual(importPreview.entries.map(row => row.state), ['create', 'conflict'])
@@ -122,7 +122,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   assert.equal(readFileSync(join(dir, 'data', name), 'utf8'), 'NEW')
   assert.equal(readFileSync(join(dir, 'data', 'private.jsonl'), 'utf8'), 'PRIVATE LEDGER')
   assertPreserved(beforeImport)
-  const imported = owner.status(dir).binding
+  const imported = owner.status(dir, 'binding').binding
   assert.equal(owner.learning(dir)[0].state, 'adopted')
   assert.equal(recall(), 1)
   const importedBudgetKey = JSON.stringify([dir, imported.assistedIdentity ?? imported.moduleIdentity, agent.session.id])
@@ -130,7 +130,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   assert.equal((await owner.assisted.reserve(importedBudgetKey, message.data.id, 10, limits)).state, 'deferred', '导入不能重获已消费回合额度')
   const skipped = JSON.parse((await runImport(name)).text)
   assert.equal(JSON.parse((await runImport(name, skipped.revision)).text).installed, false)
-  assert.deepEqual(owner.status(dir).binding, imported)
+  assert.deepEqual(owner.status(dir, 'binding').binding, imported)
   await owner.dispose()
   owner = await openOwner()
   assert.equal(owner.status(dir).state, 'bound', '重新打开持久域仍保持绑定')
@@ -163,7 +163,7 @@ test('资料导入：预览校验、私有资产和共享记忆保留、失败�
   const [learning] = owner.learning(dir)
   assert.equal(learning.state, 'adopted')
   await owner.manage(dir, { moduleId: id, expectedRevision: owner.status(dir).revision, action: 'learning-withdraw', learningId: learning.id }, other.id, signal)
-  assert.equal(owner.status(dir).binding.learning.find(row => row.id === learning.id).state, 'withdrawn', '另一会话可撤回共享学习')
+  assert.equal(owner.status(dir, 'binding').binding.learning.find(row => row.id === learning.id).state, 'withdrawn', '另一会话可撤回共享学习')
   const { duplicateUserModule } = await import('../../src/host/module-catalog.ts')
   const { removeUserModule } = await import('../../src/host/module-capabilities.ts')
   const duplicate = () => duplicateUserModule(id, userModulesDir(), undefined, owner.hasOverview)
@@ -204,14 +204,14 @@ test('模块检索按声明选材，缺少记忆存储时仍可读写普通文�
   }, () => owner)
   mkdirSync(join(f.dir, 'data'))
   writeFileSync(join(f.dir, 'data', 'current.md'), 'CURRENT ＤＯＣＵＭＥＮＴ\nCURRENT DOCUMENT')
-  const offRetrieval = retrieval.mount(agent.ctx, { paths: ['data/'], sessions: ['old'] }, { agent, sourceModuleId: 'alice', sourceModuleDir: f.dir })
+  const offRetrieval = retrieval.mount(agent.ctx, { paths: ['data/'], sessions: ['old'] }, { agent, moduleId: 'alice', sourceModuleDir: f.dir })
   t.after(offRetrieval)
   const child = {}
   createScope(ctx, child, { parent: agent })
   assert.equal(ctx.tools.get('search_sources', child), undefined, '子代理不继承父代理的检索来源')
   const searchDescription = () => ctx.tools.get('search_sources', agent).description
   assert.match(searchDescription(), /alice/, '记忆未初始化时也能确认检索模块 ID')
-  const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, sourceModuleId: 'beta', sourceModuleDir: beta })
+  const removeBeta = retrieval.mount(agent.ctx, { paths: [], sessions: [] }, { agent, moduleId: 'beta', sourceModuleDir: beta })
   assert.match(searchDescription(), /beta/)
   removeBeta()
   assert.doesNotMatch(searchDescription(), /beta/)
@@ -254,10 +254,10 @@ test('模块检索按声明选材，缺少记忆存储时仍可读写普通文�
   source.data.source.kind = 'agent-message'
   const session = { id: 'unlisted', snapshotEvents: () => [source] }
   let loads = 0
-  owner = await openMemoryKnowledge(ctx.storageDomain, async (id, _signal, seqs) => {
+  owner = await openMemoryKnowledge(ctx.storageDomain, async (id, _signal, seq) => {
     loads++
     assert.equal(id, session.id)
-    assert.deepEqual([...seqs], [source.seq])
+    assert.equal(seq, source.seq)
     return session
   })
   const opened = owner

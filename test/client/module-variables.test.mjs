@@ -20,14 +20,14 @@ test('变量 bridge 只携带所写集合的 CAS，不把无关状态指纹升�
   const calls = []
   const request = async body => { calls.push(body); return result() }
   const values = await saveModuleVariables('module-a', baseline(), { variables: { name: 'sent', empty: '', '': 'draft row' }, enabled: true }, request, t)
-  assert.deepEqual(calls[0], { scope: 'module', expectedModuleId: 'module-a', expectedRevisions: { module: 'module-1' }, variables: { name: 'sent', empty: '' } })
+  assert.deepEqual(calls[0], { scope: 'module', moduleId: 'module-a', expectedRevisions: { module: 'module-1' }, variables: { name: 'sent', empty: '' } })
   assert.deepEqual(values.baseline, { scope: 'module', variables: { name: 'sent', empty: '' }, enabled: true,
     revisions: { global: 'global-1', settings: 'settings-1', module: 'module-2' } })
   const enabled = await saveModuleVariables('module-a', values.baseline, { variables: values.baseline.variables, enabled: false }, request, t)
-  assert.deepEqual(calls[1], { scope: 'module', expectedModuleId: 'module-a', expectedRevisions: { settings: 'settings-1' }, enabled: false })
+  assert.deepEqual(calls[1], { scope: 'module', moduleId: 'module-a', expectedRevisions: { settings: 'settings-1' }, enabled: false })
   assert.equal(enabled.baseline.revisions.settings, 'settings-2')
   await saveModuleVariables('module-a', baseline('global'), { variables: { shared: '' }, enabled: false }, request, t)
-  assert.deepEqual(calls[2], { scope: 'global', expectedModuleId: 'module-a', expectedRevisions: { global: 'global-1' }, variables: { shared: '' } })
+  assert.deepEqual(calls[2], { scope: 'global', moduleId: 'module-a', expectedRevisions: { global: 'global-1' }, variables: { shared: '' } })
   await saveModuleVariables('module-a', enabled.baseline, { variables: enabled.baseline.variables, enabled: false }, request, t)
   assert.equal(calls.length, 3)
 })
@@ -66,7 +66,7 @@ test('变量 bridge 拒绝保留旧基线；已保存但发布失败只确认请
   desired.variables.name = 'typed during refresh'
   releaseRefresh(result({ name: 'sent' }))
   const refreshed = await refreshing
-  assert.deepEqual(calls, [{ scope: 'module', expectedModuleId: 'module-a', refreshOnly: true }])
+  assert.deepEqual(calls, [{ scope: 'module', moduleId: 'module-a', refreshOnly: true }])
   assert.equal(refreshed.baseline.publicationPending, undefined)
   assert.deepEqual(refreshed.baseline.variables, { name: 'sent' })
   assert.equal(desired.variables.name, 'typed during refresh')
@@ -118,7 +118,7 @@ test('同一模块连续提交变量和规则开关，保留外部版本冲突',
   const drafts = createWorkspaceDrafts(), queue = createSerialTaskQueue()
   const variables = createVariablesDraft('module'), rules = getRulesDraft(drafts, id)
   drafts.variables.set(id + ':module', variables)
-  const request = async ({ expectedModuleId: _expectedModuleId, ...body }) => ({ ok: true, value: body.expectedRevisions
+  const request = async ({ moduleId: _moduleId, ...body }) => ({ ok: true, value: body.expectedRevisions
     ? editModuleVariables(dir, body) : readModuleVariables(dir) })
   const editor = createRuleEditor(id, rules, {
     t, isCurrent: () => true, changed() {}, enqueue: (_, task) => queue.enqueue(task),
@@ -180,7 +180,7 @@ test('不同变量草稿读取互不覆盖，迟到响应保留新读取和未�
   assert.deepEqual(module.rows.map(({ name, value }) => [name, value]), [['name', 'sent'], ['empty', ''], ['', '']])
   assert.deepEqual(global.rows.map(({ name, value }) => [name, value]), [['common', 'GLOBAL']])
   assert.deepEqual(other.rows, [])
-  assert.deepEqual(calls.map(body => [body.expectedModuleId, body.scope]), [['module-a', 'module'], ['module-a', 'module'], ['module-a', 'global']])
+  assert.deepEqual(calls.map(body => [body.moduleId, body.scope]), [['module-a', 'module'], ['module-a', 'module'], ['module-a', 'global']])
   await readVariablesDraft('module-a', module, async () => result({ name: 'EXTERNAL' }), t)
   assert.equal(module.rows[0].value, 'sent', '远端新值不覆盖本地未保存草稿')
   assert.equal(module.rows[2].name, '', '新建空白行在后台读取后仍保留')

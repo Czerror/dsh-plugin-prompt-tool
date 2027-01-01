@@ -31,7 +31,7 @@ export interface AgentAssemblyRuntime {
   refresh(moduleId?: string, expectedGeneration?: string): Promise<void>
   refreshModule(moduleId: string, expectedGeneration?: string): Promise<void>
   schedule(moduleId?: string): void
-  adoptAtNextRequest(moduleId: string, generation: string): boolean
+  adoptAtNextRequest(moduleId: string): boolean
   publicationFailures(moduleId?: string): PublicationFailure[]
   moduleGenerations(moduleId: string): Array<{ agentId: string; generation?: string }>
   dispose(): Promise<void>
@@ -332,8 +332,8 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
         break
       } catch (error) {
         const sourceIds = error !== null && typeof error === 'object'
-          ? 'sourceModuleIds' in error && Array.isArray(error.sourceModuleIds) ? error.sourceModuleIds
-            : 'sourceModuleId' in error ? [error.sourceModuleId] : [] : []
+          ? 'moduleIds' in error && Array.isArray(error.moduleIds) ? error.moduleIds
+            : 'moduleId' in error ? [error.moduleId] : [] : []
         const failed = candidate.plan.prepared.filter(item => sourceIds.includes(item.moduleId))
         if (failed.length === 0) throw error
         for (const item of failed) {

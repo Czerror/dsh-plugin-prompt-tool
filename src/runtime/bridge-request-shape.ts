@@ -1,6 +1,7 @@
 import {
   type BridgeEndpointKey,
   type BridgeRequestMap,
+  type BRIDGE_SUBJECT_POLICY,
 } from '../shared/bridge-contract.ts'
 import { ASSET_IMPORT_FIELD_KEYS } from '../shared/asset-transfer.ts'
 
@@ -17,11 +18,11 @@ const BRIDGE_REQUEST_FIELDS = {
   instructions: { fields: ['sessionId'] },
   agentsFile: { fields: ['sessionId', 'contextId', 'fileId', 'expectedRevision', 'content'] },
   instructionsPolicy: { fields: ['policy', 'expectedRevision'] },
-  paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'expectedModuleId', 'refreshOnly'] },
-  rules: { fields: ['expectedModuleId', 'expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit', 'baseDefinitionRevision'] },
-  moduleVariables: { fields: ['scope', 'variables', 'enabled', 'variableGroup', 'expectedModuleId', 'expectedRevisions', 'refreshOnly'] },
-  memoryKnowledge: { fields: ['action', 'expectedModuleId', 'expectedRevision'] },
-  customTools: { fields: ['customTools', 'expectedModuleId', 'expectedRevision', 'refreshOnly'] },
+  paramOverrides: { fields: ['overrides', 'promptConfigs', 'rebuild', 'refreshOnly'] },
+  rules: { fields: ['expectedRevisions', 'expectedRulesAbsent', 'createRule', 'edits', 'activateRuleId', 'validateOnly', 'refreshOnly', 'expectedDefinitionRevision', 'compactEdit', 'baseDefinitionRevision'] },
+  moduleVariables: { fields: ['scope', 'variables', 'enabled', 'variableGroup', 'expectedRevisions', 'refreshOnly'] },
+  memoryKnowledge: { fields: ['action', 'expectedRevision'] },
+  customTools: { fields: ['customTools', 'expectedRevision', 'refreshOnly'] },
   importModulePackage: { fields: [...ASSET_IMPORT_FIELD_KEYS, 'refreshOnly'] },
   assetUpload: { body: 'none' },
   assetRelease: { fields: ['sourceId'] },
@@ -30,10 +31,10 @@ const BRIDGE_REQUEST_FIELDS = {
   moduleClone: { fields: ['id', 'autoSuffix', 'refreshOnly'] },
   moduleDuplicate: { fields: ['id', 'refreshOnly'] },
   moduleOpen: { fields: ['id'] },
-  moduleName: { fields: ['name', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
+  moduleName: { fields: ['name', 'expectedRevision', 'refreshOnly'] },
   moduleEnable: { fields: ['id', 'enabled', 'refreshOnly'] },
   moduleConfigOrder: { fields: ['moduleId', 'entries', 'move', 'expectedRevision', 'refreshOnly'] },
-  moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'expectedModuleId', 'refreshOnly'] },
+  moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'refreshOnly'] },
   toolCatalog: { fields: ['sessionId'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },
   ruleDiagnostics: { fields: [] },
@@ -41,15 +42,16 @@ const BRIDGE_REQUEST_FIELDS = {
 } as const satisfies Record<BridgeEndpointKey, RequestFieldRule>
 
 type FieldRuleOf<K extends BridgeEndpointKey> = (typeof BRIDGE_REQUEST_FIELDS)[K]
-type RequestKeysOf<T> = T extends undefined ? never : keyof NonNullable<T>
+type RequestKeysOf<K extends BridgeEndpointKey, T = BridgeRequestMap[K]> = T extends undefined ? never
+  : (typeof BRIDGE_SUBJECT_POLICY)[K] extends 'none' ? keyof T : Exclude<keyof T, 'moduleId'>
 
 type NoneCoverage<K extends BridgeEndpointKey> = FieldRuleOf<K> extends { body: 'none' }
   ? [BridgeRequestMap[K]] extends [undefined] ? true : false
   : true
 
 type FieldsCoverage<K extends BridgeEndpointKey> = FieldRuleOf<K> extends { fields: readonly (infer F)[] }
-  ? [Exclude<F, RequestKeysOf<BridgeRequestMap[K]>>] extends [never]
-    ? [Exclude<RequestKeysOf<BridgeRequestMap[K]>, F>] extends [never] ? true : false
+  ? [Exclude<F, RequestKeysOf<K>>] extends [never]
+    ? [Exclude<RequestKeysOf<K>, F>] extends [never] ? true : false
     : false
   : true
 

@@ -14,27 +14,23 @@ export { subscribeConfigurationChanges } from './bridge-mutations.ts'
 
 type BridgeKey = BridgeEndpointKey
 
-type BridgeSubjectArgs<K extends BridgeKey> =
-  (typeof BRIDGE_SUBJECT_POLICY)[K] extends 'required' ? [subject: string]
-    : (typeof BRIDGE_SUBJECT_POLICY)[K] extends 'optional' ? [subject?: string]
-      : []
-
-type BridgeArgs<K extends BridgeKey> =
-  (typeof BRIDGE_SUBJECT_POLICY)[K] extends 'required'
-    ? [body: BridgeRequestMap[K], subject: string]
-    : undefined extends BridgeRequestMap[K]
-      ? [body?: BridgeRequestMap[K], ...BridgeSubjectArgs<K>]
-      : [body: BridgeRequestMap[K], ...BridgeSubjectArgs<K>]
+type BridgeArgs<K extends BridgeKey> = undefined extends BridgeRequestMap[K]
+  ? [body?: BridgeRequestMap[K]] : [body: BridgeRequestMap[K]]
 
 export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint: K, ...args: BridgeArgs<K>): Promise<BridgeResponse<K>>
-export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint: K, ...args: [unknown?, string?]): Promise<BridgeResponse<K>> {
-  const [body, subject] = args
-  const blank = typeof subject !== 'string' || subject.trim().length === 0
-  if (blank && BRIDGE_SUBJECT_POLICY[endpoint] === 'required') {
-    const missingSubject: BridgeResponse<K> = { ok: false, message: t('bridge.missingSubject', { endpoint }) }
-    return Promise.resolve(missingSubject)
+export function bridgeCall<K extends BridgeKey>(t: PromptToolTranslate, endpoint: K, input?: BridgeRequestMap[K]): Promise<BridgeResponse<K>> {
+  const target = BRIDGE_SUBJECT_POLICY[endpoint]
+  let body: unknown = input
+  let moduleId: string | undefined
+  if (target !== 'none' && input && 'moduleId' in input) {
+    const { moduleId: id, ...fields } = input
+    moduleId = id
+    body = fields
   }
-  return sendBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], { body, subject: blank ? undefined : subject }).then(result => {
+  if ((target === 'required' || moduleId !== undefined) && !moduleId?.trim()) {
+    return Promise.resolve({ ok: false, message: t('bridge.missingSubject', { endpoint }) })
+  }
+  return sendBridge<BridgeValueMap[K], BridgeExtrasOf<K>>(t, BRIDGE_ENDPOINTS[endpoint], { body, moduleId }).then(result => {
     if (result.ok || 'persisted' in result && result.persisted === true) configurationChanged(endpoint, body)
     return result
   })

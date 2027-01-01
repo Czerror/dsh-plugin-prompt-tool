@@ -26,7 +26,7 @@ function installOwner<T extends { dispose(): Promise<void> }>(ctx: Context, labe
 
 export function installModuleStorage(ctx: Context) {
   const knowledge = installOwner(ctx, '共享记忆持久状态', scope => openMemoryKnowledge(scope.storageDomain,
-    (id, signal, userSeqs) => loadKnowledgeSession(scope, id, signal, userSeqs)))
+    (id, signal, seq) => loadKnowledgeSession(scope, id, signal, seq)))
   const sessions = installOwner(ctx, '会话变量持久化', scope => openSessionVariables(scope.storageDomain))
   return { knowledge, sessions }
 }

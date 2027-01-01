@@ -14,11 +14,12 @@ import { readModuleFacts } from '../host/module-params.ts'
 import { deriveMemoryContextParts, renderMemoryContext, validateMemoryBudget } from '../host/memory-context.ts'
 import { eventMessage } from '../engine/delivery.ts'
 import { pluginMessage } from '../engine/layers.ts'
+import { isDelegated } from '../engine/shared.ts'
+import { latestHumanInput } from '../host/memory-writing.ts'
 import { memoryOverview } from '../host/memory-view.ts'
 import { readMemoryDiagnostics } from '../host/memory-diagnostics.ts'
 import { readModuleVariables } from '../host/module-variables.ts'
 import type { SessionVariableOwner } from '../host/session-variables.ts'
-import { isRetrievalUserEvent } from '../host/module-retrieval.ts'
 import type { MemoryKnowledgeOwner } from '../host/memory-knowledge.ts'
 import { evaluateTemplate } from '../engine/template-evaluation.ts'
 import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate.ts'
@@ -29,9 +30,9 @@ import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
 import type { MemoryContextOptions } from '../engine/compile/prompt-config.ts'
-import { customDispatches, auxiliaryDispatch, MEMORY_ORGANIZE_TASK } from '../engine/auxiliary-dispatch.ts'
+import { auxiliaryDispatches } from '../engine/auxiliary-dispatch.ts'
 import { loadKnowledgeSession } from './memory-knowledge.ts'
-import { createMemoryMaintenanceProvider } from './memory-maintenance.ts'
+import { createMemoryMaintenanceProvider, maintenanceConfig } from './memory-maintenance.ts'
 import { createMemoryAssisted } from './memory-assisted.ts'
 import type { SessionActivitiesService, SessionActivityProducerItem } from './session-activities.ts'
 import { SESSION_ACTIVITIES_SERVICE, MEMORY_MAINTENANCE_SERVICE, MEMORY_CONTEXT_SERVICE, toolServiceName } from '../engine/service-names.ts'
@@ -74,9 +75,9 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   let watchOverview: ((owner: MemoryKnowledgeOwner | undefined) => void) | undefined
   const activityEventTypes = new Set(['user/message', 'assistant/message', 'tool/call', 'tool/result', 'step/start', 'turn/end'])
-  type SessionActivity = { time: number | null; latestUserSeq: number; reminders: ReturnType<typeof emptyReminders> }
+  type SessionActivity = { time: number | null; latestUserSeq: number; latestUserId?: string; reminders: ReturnType<typeof emptyReminders> }
   const activityKey = 'promptToolMemorySessionActivity'
-  let readActivity: ((agent: Agent) => SessionActivity | undefined) | undefined
+  let readActivity: ((session: Agent['session']) => SessionActivity | undefined) | undefined
   ctx.inject(['sessionData'], scope => {
     const sessionData = scope.sessionData
     const registration = sessionData.register<string, SessionActivity>({
@@ -85,15 +86,16 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       apply: (state, event) => {
         const reminders = advanceReminders(state.reminders, event)
         const time = activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state.time
-        const latestUserSeq = isRetrievalUserEvent(event) ? event.seq : state.latestUserSeq
-        return time === state.time && latestUserSeq === state.latestUserSeq && reminders === state.reminders
-          ? state : { time, latestUserSeq, reminders }
+        if (event.type === 'user/message' && event.data.source.kind === 'user') {
+          return { time, latestUserSeq: event.seq, latestUserId: event.data.id, reminders }
+        }
+        return time === state.time && reminders === state.reminders ? state : { ...state, time, reminders }
       },
     })
     let handle: SessionStateHandle<SessionActivity> | undefined
-    const read = (agent: Agent): SessionActivity | undefined => {
-      if (handle !== undefined) return handle.stateOf(agent.session)
-      const entry = sessionData.getState(agent.session.readonlyView(), activityKey)
+    const read = (session: Agent['session']): SessionActivity | undefined => {
+      if (handle !== undefined) return handle.stateOf(session)
+      const entry = sessionData.getState(session.readonlyView(), activityKey)
       if (entry?.meta.registered && !entry.meta.error) return entry.value as SessionActivity
     }
     readActivity = read
@@ -105,11 +107,11 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       return registration()
     })
   })
-  const sessionActivityOf = (agent: Agent): SessionActivity | undefined => {
-    try { return readActivity?.(agent) } catch { return undefined }
+  const sessionActivityOf = (session: Agent['session']): SessionActivity | undefined => {
+    try { return readActivity?.(session) } catch { return undefined }
   }
   const activityOf = (agent: Agent): string | null => {
-    const time = sessionActivityOf(agent)?.time
+    const time = sessionActivityOf(agent.session)?.time
     if (time !== undefined) return time === null ? null : new Date(time).toISOString()
     const events = agent.session.snapshotEvents()
     for (let i = events.length - 1; i >= 0; i--) {
@@ -118,10 +120,14 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     }
     return null
   }
-  const assisted = createMemoryAssisted(ctx, () => knowledge?.(), source)
+  const assisted = createMemoryAssisted(ctx, () => knowledge?.(), source, session => {
+    const activity = sessionActivityOf(session)
+    return activity ? activity.latestUserId : latestHumanInput(session)
+  })
   const budgets = new Map<string, { stamp: string; checkedAt: number; value: number }>()
-  const readContextBudget = (dir: string): number => {
-    const hit = budgets.get(dir)
+  const readContextBudget = (dir: string, agent: Agent): number => {
+    const key = JSON.stringify([dir, isDelegated(agent.session)])
+    const hit = budgets.get(key)
     let stamp = ''
     try { stamp = namedRuleFileStamp(dir, RULES_SETTINGS_FILE) }
     catch { return hit?.value ?? validateMemoryBudget() }
@@ -129,25 +135,35 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     let value = hit?.value ?? validateMemoryBudget()
     try {
       const facts = readModuleFacts(dir)
-      if (facts.sourceMode !== 'unknown') value = validateMemoryBudget(facts.effectiveConfigs?.['memory-maintenance']?.budgetBytes)
+      if (facts.sourceMode !== 'unknown') value = maintenanceConfig(facts, agent).budgetBytes
     }
     catch {}
-    budgets.set(dir, { stamp, checkedAt: performance.now(), value })
+    budgets.set(key, { stamp, checkedAt: performance.now(), value })
     return value
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
-    agent => sessionActivityOf(agent)?.latestUserSeq)
-  const dispatchTasks = async (id: string, agent: Agent, trigger: 'turn-end' | 'interval', signal: AbortSignal) => {
-    for (const task of customDispatches(agent, id, trigger)) {
+    agent => sessionActivityOf(agent.session)?.latestUserSeq)
+  const dispatchTasks = async (agent: Agent, modules: readonly string[], signal: AbortSignal, messageId?: string) => {
+    for (const task of auxiliaryDispatches(agent, modules, messageId ? 'turn-end' : 'interval')) {
       if (signal.aborted) return
-      try { await assisted.requestTask(id, agent, task, signal) }
-      catch (error) {
+      const id = task.moduleId
+      try {
+        if ('inputVariable' in task) {
+          await assisted.requestTask(agent, task, signal)
+        } else if (messageId && !task.signal.aborted && task.matches()) {
+          const dir = source(id, agent)
+          if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
+          await assisted.request(id, agent, {
+            messageId, signal: AbortSignal.any([signal, task.signal]), inputTarget: task.inputTarget,
+          })
+        }
+      } catch (error) {
         if (!signal.aborted && !task.signal.aborted) ctx.logger?.warn?.(`模块 ${id} 的辅助任务 ${task.task} 未执行：${String(error)}`)
       }
     }
   }
   const maintenance = createMemoryMaintenanceProvider(ctx, {
-    onInterval: (agent, id, signal) => dispatchTasks(id, agent, 'interval', signal),
+    onInterval: (agent, id, signal) => dispatchTasks(agent, [id], signal),
     refreshRetrieval: async (agent, id, signal) => retrieval.status(agent, id).state === 'disabled'
       ? { state: 'disabled' } : retrieval.refresh(agent, id, signal),
   })
@@ -191,10 +207,10 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       },
     }))
   })
-  const reminder = createMemoryReminder((id, agent) => memoryOverview(source(id, agent)), agent => sessionActivityOf(agent)?.reminders)
+  const reminder = createMemoryReminder((id, agent) => memoryOverview(source(id, agent)), agent => sessionActivityOf(agent.session)?.reminders)
   const pressure = (dir: string, agent: Agent): MemoryPressure | { state: 'disabled' } | { state: 'unknown'; reason: string } => {
     try {
-      const thresholds = readModuleFacts(dir).effectiveConfigs?.['memory-maintenance']?.pressureThresholds
+      const thresholds = maintenanceConfig(readModuleFacts(dir), agent).pressureThresholds
       return Array.isArray(thresholds) ? readMemoryPressure(ctx, agent, thresholds) : { state: 'disabled' as const }
     } catch { return { state: 'unknown' as const, reason: '水位配置或会话观测不可用' } }
   }
@@ -247,7 +263,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const contextParts = (dir: string, id: string, agent: Agent, signal: AbortSignal | undefined, body: string, options: MemoryContextOptions) => {
     const learning = options.includeLearning
       ? activeLearning(dir, agent).map(row => ({ id: 'learning:' + row.id, text: '- ' + row.text })) : []
-    const budget = readContextBudget(dir)
+    const budget = readContextBudget(dir, agent)
     return { budget, parts: deriveMemoryContextParts(dir, agent, budget, learning, renderSkeleton(body, dir, id, agent, signal)) }
   }
   const recordRendered = (id: string, agent: Agent, text: string) => {
@@ -259,7 +275,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const hooks: MemoryRuntimeHooks = {
     detached(id, agent) {
       unavailable.get(agent)?.delete(id)
-      budgets.delete(join(host.root, id))
+      budgets.delete(JSON.stringify([join(host.root, id), isDelegated(agent.session)]))
       assisted.detached(id, agent)
     },
     readValue,
@@ -276,7 +292,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!turns.has(agent.session)) return
       const { session } = agent
       if (!programCallId || session.header.origin === 'subagent' || session.header.delegationDepth
-        || sessionActivityOf(agent)?.reminders.notices.includes(id)) return
+        || sessionActivityOf(session)?.reminders.notices.includes(id)) return
       let batch = queued.get(session)
       if (!batch) { batch = []; queued.set(session, batch) }
       batch.push({ id, entryId, programCallId })
@@ -338,19 +354,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!agent) return
       const idleTurn = assisted.untilNextInput(agent)
       if (!idleTurn) return
-      const messageId = turn.messageId
-      const run = async (id: string) => {
-        await dispatchTasks(id, agent, 'turn-end', idleTurn)
-        if (idleTurn.aborted) return
-        const dispatch = auxiliaryDispatch(agent, id, MEMORY_ORGANIZE_TASK)
-        if (!dispatch) return
-        const dir = source(id, agent)
-        if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) return
-        await assisted.request(id, agent, {
-          messageId, signal: AbortSignal.any([idleTurn, dispatch.signal]), inputTarget: dispatch.inputTarget,
-        })
-      }
-      for (const id of moduleIds(agent.id)) void run(id).catch(error => {
+      void dispatchTasks(agent, moduleIds(agent.id), idleTurn, turn.messageId).catch(error => {
         if (!idleTurn.aborted) ctx.logger?.warn?.('辅助任务失败：' + String(error))
       })
     }

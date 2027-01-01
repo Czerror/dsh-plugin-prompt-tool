@@ -39,9 +39,9 @@ function compact(row: Entry, bytes: number, detail: boolean) {
   return entry
 }
 
-export function pendingPage(readLedger: MemoryView['ledger'], ids: string[], consolidationRevision: string, limit = 20, cursor?: string) {
+export function pendingPage(readLedger: MemoryView['ledger'], ids: string[], revision: string, limit = 20, cursor?: string) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('待整理记录 limit 必须为 1–50')
-  const page = (offset: number) => offset + '.' + revisionOf(JSON.stringify([consolidationRevision, ids, limit, offset]))
+  const page = (offset: number) => offset + '.' + revisionOf(JSON.stringify([revision, ids, limit, offset]))
   const offset = cursor === undefined ? 0 : Number(cursor.split('.')[0])
   if (cursor !== undefined && (!Number.isSafeInteger(offset) || offset < 1 || offset >= ids.length || cursor !== page(offset))) {
     throw new Error('待整理记录游标已失效，请从首页重新读取')
@@ -63,7 +63,7 @@ export function pendingPage(readLedger: MemoryView['ledger'], ids: string[], con
     }
   }
   const next = offset + entries.length
-  return { entries, total: ids.length, consolidationRevision, ...(next < ids.length ? { nextCursor: page(next) } : {}) }
+  return { entries, total: ids.length, revision, ...(next < ids.length ? { nextCursor: page(next) } : {}) }
 }
 
 export function recallMemory(view: MemoryView, moduleId: string, request: RecallRequest) {

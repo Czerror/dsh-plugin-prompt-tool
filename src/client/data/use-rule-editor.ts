@@ -19,7 +19,7 @@ export function useModuleRuleEditors(store: RuleEditorStore, moduleIds: readonly
   const editors = useMemo(() => ids.map(moduleId => {
     const draft = getRulesDraft(store.editorDrafts, moduleId)
     return { moduleId, draft, editor: createRuleEditor(moduleId, draft, {
-      t, request: body => bridgeCall(t, 'rules', body, moduleId),
+      t, request: body => bridgeCall(t, 'rules', body),
       onUnconfirmed: store.reconcileRules,
       enqueue: (_id, task) => store.enqueueRuleTask(task),
       isCurrent: () => active.current.includes(moduleId), changed: () => store.publishDrafts(moduleId),

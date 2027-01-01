@@ -7,6 +7,7 @@ import { record as isRecord } from './registry/definitions.ts'
 export type PreStepConfigLike = PromptConfig
 
 export interface PreStepAction extends Entry {
+  moduleId?: string
   kind?: string
   id: string
   sequence?: number

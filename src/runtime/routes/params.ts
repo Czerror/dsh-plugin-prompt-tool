@@ -124,7 +124,6 @@ export function paramsRoutes(runtime: ParamsRuntime) {
       }
       try {
         if (record.refreshOnly === true) {
-          if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('刷新变量必须提供 expectedModuleId')
           tx.write(200, { ok: true, value: await runtime.refreshVariables(dir) })
           return
         }
@@ -133,7 +132,6 @@ export function paramsRoutes(runtime: ParamsRuntime) {
           tx.write(200, { ok: true, value: runtime.variableView(dir) })
           return
         }
-        if (typeof record.expectedModuleId !== 'string') throw new ModuleWriteError('保存变量必须提供 expectedModuleId')
         const expected = record.expectedRevisions
         const creating = record.scope === 'module' && (expected === undefined || isRecord(expected) && expected.module === null)
         if (!creating && !isRecord(expected)) throw new ModuleWriteError('保存变量或开关必须提供对应 expectedRevisions')

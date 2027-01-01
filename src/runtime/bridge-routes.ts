@@ -47,12 +47,8 @@ export function mountBridgeRoutes(
           tx.write(400, { ok: false, code: 'bridge-request-invalid', message: failureReason(error) })
           return
         }
-        return handle({ ...tx, module: gateFor(tx, key, subject.state === 'ok' ? subject.id : undefined) })
-      },
-    }, {
-      editDir(req) {
-        const subject = readSubjectHeader(req.headers[EDIT_TARGET_HEADER])
-        return deps.moduleDirectory?.(subject.state === 'ok' ? subject.id : undefined) ?? ''
+        const moduleId = subject.state === 'ok' ? subject.id : undefined
+        return handle({ ...tx, module: gateFor(tx, key, moduleId, deps.moduleDirectory) })
       },
     })
     pending.defer(scope.webServer.register({ kind: 'exact', path: SETTINGS_BRIDGE_PREFIX + path, handler }))

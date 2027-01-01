@@ -37,7 +37,7 @@ export interface MemoryKnowledgeOwner {
   publications(directory: string): KnowledgeDocument[]
   assisted: Awaited<ReturnType<typeof openAssistedBudget>>
   onChange(listener: () => void): () => void
-  status(directory: string): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; revision?: string; continuity?: ReturnType<typeof continuityStatus>; consolidationRevision?: string; learningRevision?: string; reason?: string; entry: string }
+  status(directory: string, detail?: 'binding' | 'assisted'): { state: 'unbound' | 'bound' | 'unavailable'; binding?: Binding; assistedIdentity?: string; publicationCount?: number; revision?: string; continuity?: ReturnType<typeof continuityStatus>; reason?: string; entry: string }
   settings(directory: string): { view: BridgeValueMap['memoryKnowledge']; bindingRevision: string }
   importData(directory: string, request: ModuleDataImportRequest, signal: AbortSignal): ReturnType<typeof runModuleDataImport>
   readEvidence: LoadRetrievalSession
@@ -106,20 +106,22 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
     notifySaved(value)
   }
   const viewOf = (directory: string) => memoryView(directory, readBinding(directory))
-  const status = (directory: string): ReturnType<MemoryKnowledgeOwner['status']> => {
+  const status = (directory: string, detail?: 'binding' | 'assisted'): ReturnType<MemoryKnowledgeOwner['status']> => {
     const entry = '/prompt-tool knowledge <JSON>'
     try {
       const value = readBinding(directory)
       const revision = value?.revision ?? initialRevision(directory)
       return {
-        state: value ? 'bound' : 'unbound', binding: structuredClone(value), revision, entry,
-        continuity: continuityStatus(value), consolidationRevision: revision, learningRevision: revision,
+        state: value ? 'bound' : 'unbound', revision, entry,
+        ...(detail === 'binding' && value ? { binding: structuredClone(value) } : {}),
+        ...(detail === 'assisted' && value ? { assistedIdentity: value.assistedIdentity ?? value.moduleIdentity, publicationCount: value.publications?.length ?? 0 } : {}),
+        continuity: continuityStatus(value),
       }
     } catch (error) { return { state: 'unavailable', reason: String((error as Error).message), entry } }
   }
   const bindingHandoff = (directory: string, signal: AbortSignal) => {
     signal.throwIfAborted(); assertActive()
-    const current = status(directory)
+    const current = status(directory, 'binding')
     if (current.state === 'unavailable') throw new Error('记忆状态不可用：' + current.reason)
     const previous = current.binding
     return {
@@ -127,7 +129,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
       beforeCommit() {
         signal.throwIfAborted(); assertActive()
         const latest = status(directory)
-        if (latest.state !== current.state || latest.binding?.revision !== previous?.revision) throw new Error('记忆状态或身份已变化，请重新预览')
+        if (latest.state !== current.state || (previous && latest.revision !== previous.revision)) throw new Error('记忆状态或身份已变化，请重新预览')
       },
       async commit() {
         if (!previous) return
@@ -234,7 +236,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
         const revision = value?.revision ?? initialRevision(directory)
         const id = revisionOf(JSON.stringify([sessionId, request.expectedRevision, text, refs]))
         const pending = view.currentRecords().filter(row => full ? full.remaining.has(row.entryId) : row.pending)
-        const progress = (processed: number, version = revision) => ({ processed, remaining: pending.length - processed, consolidationRevision: version })
+        const progress = (processed: number, version = revision) => ({ processed, remaining: pending.length - processed, revision: version })
         if (value?.publications?.some(row => row.id === id)) {
           return { state: view.validRef(id) ? 'published' : 'inactive', candidateId: id, ...progress(0) }
         }
@@ -280,7 +282,7 @@ export async function openMemoryKnowledge(facility: DomainFacility, loadSession?
           if (!row || signal.aborted) throw error
           return { state: 'failed', reason: '摘要已发布，未能移除的记录仍然有效。', ...progress(row.refs.length, next.revision) }
         } finally { notifySaved(next) }
-        return { state: 'published', ...(row && { candidateId: id, reference: row }), revision: next.revision, ...progress(processed, next.revision) }
+        return { state: 'published', ...(row && { candidateId: id, reference: row }), ...progress(processed, next.revision) }
       }))
     },
     recording(directory) {

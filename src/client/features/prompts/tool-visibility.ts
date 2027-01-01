@@ -3,14 +3,6 @@ import { conditionalActions, nodeList } from './rule-steps.ts'
 
 type RecordValue = Record<string, unknown>
 
-export function toolDiscovery(value: RecordValue = {}): RecordValue {
-  const discovery: RecordValue = { ...value, kind: 'tools' }
-  for (const field of ['tool', 'key']) {
-    const name = discovery[field]
-    if (typeof name === 'string' && !name.trim()) delete discovery[field]
-  }
-  return discovery
-}
 
 export function toolAllowRemoval(rule: RuleDefinition, value: RecordValue): RecordValue | 'options' | 'catalog' {
   if (value.discovery !== undefined || value.requireMatch === true) return 'options'

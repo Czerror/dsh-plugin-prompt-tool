@@ -13,7 +13,8 @@ import { TOOL_INVOCATION_EVENT_TYPES, historyEvents } from '../history.ts'
 import { deferToolWire, installStandaloneToolWire, programRootFor, toolScopeSnapshot, toolStepFor } from '../tool-scope.ts'
 import { registerVisibilityGuard, restrictTools } from '../../internal/tool-admission.ts'
 import { DISCOVERY_SERVICE } from '../service-names.ts'
-import { type DiscoveryUnlock, UNLOCK_TOOLS, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
+import { type DiscoveryRegistry, type DiscoveryUnlock, UNLOCKABLE_DISCOVERY_KINDS, unlockName } from '../discovery.ts'
+import { getService } from '../shared.ts'
 import { mcpToolOwner, officialMcpServer } from '../mcp-tool-owners.ts'
 
 type Names = ReadonlySet<string>
@@ -33,7 +34,7 @@ interface Gate {
 function parseDiscovery(action: Action, label: string, plugin: string) {
   const discovery = action.discovery
   if (discovery === undefined) return undefined
-  if (!record(discovery)) throw new TypeError(`${plugin}: ${label}.discovery must be an object — { kind, tool?, key?, releaseIdle? }`)
+  if (!record(discovery)) throw new TypeError(`${plugin}: ${label}.discovery must be an object — { kind, releaseIdle? }`)
   const kind = discovery.kind
   if (typeof kind !== 'string' || kind.length === 0) {
     throw new TypeError(`${plugin}: ${label}.discovery.kind is required`)
@@ -44,15 +45,7 @@ function parseDiscovery(action: Action, label: string, plugin: string) {
   if (discovery.releaseIdle !== undefined && typeof discovery.releaseIdle !== 'boolean') {
     throw new TypeError(`${plugin}: ${label}.discovery.releaseIdle must be a boolean`)
   }
-  const result: { kind: string; tool?: string; key?: string; releaseIdle: boolean } = { kind, releaseIdle: discovery.releaseIdle === true }
-  for (const field of ['tool', 'key'] as const) {
-    if (discovery[field] === undefined) continue
-    if (typeof discovery[field] !== 'string' || discovery[field].length === 0) {
-      throw new TypeError(`${plugin}: ${label}.discovery.${field} must be a non-empty string`)
-    }
-    result[field] = discovery[field]
-  }
-  return result
+  return { kind, releaseIdle: discovery.releaseIdle === true }
 }
 
 function maskKey(mask: Mask) {
@@ -161,6 +154,7 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
   return (mountCtx, { warnOnce, on, collect, onMiss, standalone }) => {
     const onReadError = (error: unknown) => warnOnce(`${plugin}: tool-visibility action ${label}: reading session events for discovery failed: ${actionFailure(error)}`)
     const recoverUnlocked = createUnlockRecovery(discovery?.releaseIdle === true, onReadError)
+    const unlockFor = (agent?: Agent) => discovery && getService<DiscoveryRegistry>(mountCtx, DISCOVERY_SERVICE)?.get(agent, discovery.kind)?.unlock
     const prepared = new WeakMap<object, Gate["blocks"]>()
     if (standalone) collect(installStandaloneToolWire(mountCtx))
     const canUpdateGuard = (agent?: Agent): agent is Agent => agent?.ctx != null && (!standalone || (scopeTarget(agent, scopeOf(agent.ctx)) as VisibilityScope)[Context.filter](mountCtx))
@@ -178,11 +172,12 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
             if (toolName === RUN_CODE || typeof toolName !== 'string' || toolName.length === 0) return undefined
             if (deny?.has(toolName)) return `${label}: tool ${JSON.stringify(toolName)} is denied by tool-visibility`
             if (state.blocks(toolName)) {
+              const unlock = unlockFor(agent)
               const hint = toolName.startsWith('mcp__')
                 ? 'use a static allow entry or configure its server for official on-demand loading'
-                : discovery === undefined
-                ? 'the allow list is the only path; this action has no discovery source'
-                : `request it with ${UNLOCK_TOOLS}({"toolNames":[${JSON.stringify(toolName)}]}) and check the next request`
+                : !unlock
+                ? 'the allow list is the only path; no discovery source is available'
+                : `request it with ${unlock.tool}(${JSON.stringify({ [unlock.key]: [toolName] })}) and check the next request`
               return `${label}: tool ${JSON.stringify(toolName)} is not allowed by tool-visibility; ${hint}`
             }
             const loaderOwner = state.loaders?.get(toolName)
@@ -220,19 +215,11 @@ export function prepareToolVisibility(action: Action, plugin: string): BindActio
       const agent = context?.agent
       let unlocked: Set<string> | undefined
       if (discovery !== undefined) {
-        const registry = typeof mountCtx.get === 'function' ? mountCtx.get(DISCOVERY_SERVICE) : undefined
-        const adapter = typeof registry?.get === 'function' ? registry.get(context?.agent, discovery.kind) : undefined
-        const unlock = adapter?.unlock
+        const unlock = unlockFor(agent)
         if (unlock === undefined) {
           warnOnce(`${plugin}: tool-visibility action ${label}: discovery adapter "${discovery.kind}" is not registered for this agent — unlock recovery skipped`)
         } else {
           if (step) step.discoveryTool = unlock.tool
-          if (discovery.tool !== undefined && discovery.tool !== unlock.tool) {
-            warnOnce(`${plugin}: tool-visibility action ${label}: discovery.tool ${JSON.stringify(discovery.tool)} does not match the "${discovery.kind}" adapter tool ${JSON.stringify(unlock.tool)}`)
-          }
-          if (discovery.key !== undefined && discovery.key !== unlock.key) {
-            warnOnce(`${plugin}: tool-visibility action ${label}: discovery.key ${JSON.stringify(discovery.key)} does not match the "${discovery.kind}" adapter key ${JSON.stringify(unlock.key)}`)
-          }
           unlocked = recoverUnlocked(context?.session ?? agent?.session, unlock, available)
         }
       }

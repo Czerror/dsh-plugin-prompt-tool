@@ -15,7 +15,7 @@ const file = (fileId, text, revision = `rev-${fileId}`) => ({
   revision,
 })
 
-const instructionsSnapshot = (contextId, files) => ({ context: context(contextId), files, owner: { officialInstructions: null } })
+const instructionsSnapshot = (contextId, files) => ({ context: context(contextId), files })
 
 const policyOk = (revision) => ({ ok: true, value: { policy: { files: {} }, revision, exists: true } })
 
@@ -43,7 +43,6 @@ function ready(responses) {
   harness.editor.switchSession('session-a')
   harness.editor.ingestSnapshot({
     instructions: instructionsSnapshot('ctx-a', [file('a', 'A'), file('b', 'B')]),
-    promptConfigs: { promptConfigs: [] },
     policyResult: policyOk('policy-1'),
     expectPolicy: harness.editor.getPolicy(),
   })
@@ -125,7 +124,6 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
   harness.editor.switchSession('session-a')
   harness.editor.ingestSnapshot({
     instructions: instructionsSnapshot('ctx-a', [file('a', 'A')]),
-    promptConfigs: { promptConfigs: [] },
     policyResult: policyOk('policy-1'),
     expectPolicy: harness.editor.getPolicy(),
   })
@@ -140,6 +138,7 @@ test('策略乐观并发：409 不更新快照，下一次请求仍带读取时�
   assert.equal(await harness.editor.updatePolicy('a', { enabled: false }), true)
   assert.equal(requests()[0].body.expectedRevision, 'policy-1')
   assert.equal(harness.editor.getPolicy().revision, 'policy-2', '成功后才更新版本')
+  assert.equal(harness.editor.projectCards()[0]?.enabled, false)
 })
 
 test('策略写入期间重读同一版本仍确认回执，重读新版本则保留新快照', async () => {

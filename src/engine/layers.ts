@@ -46,7 +46,7 @@ interface Registry { protect: Set<string>; alias: Map<string, string>; registere
 type Registries = Map<PromptConfig, Registry>
 type Binding = { name: string; release: Release; refs: number }
 type Shared = { bindings: Map<string, Binding>; usedNames: Set<string> }
-type OrderEntry = ReturnType<typeof orderedEntry>
+type OrderEntry = { name: string; config: PromptConfig }
 type Order = { sections: OrderEntry[]; contexts: OrderEntry[] }
 type Turn = { turns: Map<number, number>; total: number }
 type Budgets = Map<string, ReturnType<typeof createTurnStopBudget>>
@@ -88,7 +88,7 @@ function configText(config: PromptConfig, registries: Registries, warnOnce: Warn
     catch (error) { warnOnce(`${name}: template ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`); return '' }
   }
   const snapshot = config[SESSION_VARIABLES_DISABLED] !== true && config.texts.some(text => text.includes('{{'))
-    ? config.variableStore?.read(config.sourceModuleId!, context) : undefined
+    ? config.variableStore?.read(config.moduleId!, context) : undefined
   const variables = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
   const literalKeys = new Set(Object.keys(snapshot?.session ?? {}))
   const text = config.texts
@@ -143,7 +143,7 @@ function registerOfficialVariables(ctx: Context, configs: PromptConfig[], warnOn
       if (!declared && !isFact) continue
       let official = isFact ? name.toLowerCase() : OFFICIAL_NAME_RE.test(name) ? name : officialAliasOf(name)
       try {
-        const signature = isFact ? `fact:${official}` : JSON.stringify([config.sourceModuleId, name, config.variableStore === undefined ? Object.entries(config.variables).sort(([a], [b]) => a.localeCompare(b)) : null])
+        const signature = isFact ? `fact:${official}` : JSON.stringify([config.moduleId, name, config.variableStore === undefined ? Object.entries(config.variables).sort(([a], [b]) => a.localeCompare(b)) : null])
         let binding = bindings.get(signature)
         if (binding === undefined) {
           if (usedNames.has(official) || (!isFact && facts.has(official)) || (official !== name && !isFact && reserved.has(official))) {
@@ -156,11 +156,11 @@ function registerOfficialVariables(ctx: Context, configs: PromptConfig[], warnOn
           const variablesDisabled = config[SESSION_VARIABLES_DISABLED] === true
           const release = systemPrompt.variable(official, (context) => {
             const session = context?.agent?.session
-            const snapshot = variablesDisabled ? undefined : config.variableStore?.read(config.sourceModuleId!, context)
+            const snapshot = variablesDisabled ? undefined : config.variableStore?.read(config.moduleId!, context)
             const variables = variablesDisabled ? {} : snapshot?.effective ?? config.variables
             const value = Object.hasOwn(variables, source) ? String(variables[source]) : runtimeFactValue(source, session) ?? ''
             const expanded = Object.hasOwn(snapshot?.session ?? {}, source) ? value
-              : interpolateVariables(value, variables, session, undefined, `variable:${config.sourceModuleId}:${config.id}:${name}`, new Set(Object.keys(snapshot?.session ?? {})))
+              : interpolateVariables(value, variables, session, undefined, `variable:${config.moduleId}:${config.id}:${name}`, new Set(Object.keys(snapshot?.session ?? {})))
             return officialChannelText(expanded, `variable ${official}`, { alias: new Map(), registered: new Set() }, warnOnce)
           })
           binding = { name: official, release, refs: 0 }
@@ -207,14 +207,32 @@ function officialChannelText(text: string, label: string, registry: Pick<Registr
   return result.text
 }
 
+function sameTextTarget(a: PromptConfig, b: PromptConfig) {
+  const field = a.layer === 'system-section' ? 'sectionName' : 'contextName'
+  const name = a.params[field]
+  return name || b.params[field] ? name === b.params[field] : a.moduleId === b.moduleId
+}
+
+function conditionalText(config: PromptConfig) {
+  return (config.layer === 'system-section' || config.layer === 'runtime-context')
+    && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
+      || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
+}
+
+const needsResolver = (config: PromptConfig) => config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy)
+
 function textLayerGroups(configs: PromptConfig[]) {
   const sorted = [...configs].sort(compareTextPlacement)
   const groups: PromptConfig[][] = []
   for (const config of sorted) {
     const previous = groups.at(-1)
     const base = previous?.[0]
+    // 记忆投递按快照中完整段落的摘要确认。
     if (config.mergeMode === 'merged' && base?.mergeMode === 'merged'
-      && config.sourceModuleId === base.sourceModuleId
+      && config.fill !== 'memory-context' && base.fill !== 'memory-context'
+      && sameTextTarget(config, base)
+      && conditionalText(config) === conditionalText(base)
+      && (config.layer !== 'runtime-context' || conditionalText(config) || !needsResolver(config) && !needsResolver(base))
       && (config.params?.complete === true) === (base.params?.complete === true)
       && (config.params?.suppressRuntimeContext === true) === (base.params?.suppressRuntimeContext === true)
       && config.runtimePoint?.waterfallPosition === base.runtimePoint?.waterfallPosition
@@ -222,6 +240,24 @@ function textLayerGroups(configs: PromptConfig[]) {
     else groups.push([config])
   }
   return groups
+}
+
+function registrationGroups(configs: PromptConfig[]) {
+  const claimed = new Set<string>()
+  return textLayerGroups(configs).map(group => {
+    const base = group[0]!
+    const field = base.layer === 'system-section' ? 'sectionName' : 'contextName'
+    const target = base.params[field]
+    if (!target || base.mergeMode !== 'merged') return group
+    const key = JSON.stringify([target, base.order])
+    if (!claimed.has(key)) {
+      claimed.add(key)
+      return group
+    }
+    // 同一具名位置被其他文本隔开时，后段使用首个动作的默认注册名。
+    const name = textRegistrationName({ ...base, params: undefined }, field)
+    return group.map(config => ({ ...config, params: { ...config.params, [field]: name } }))
+  })
 }
 
 function wireSystemSections(ctx: Context, configs: PromptConfig[], registry: Registries, warnOnce: WarnOnce, keep: Keep, ordered: Order, sourceError?: SourceError) {
@@ -251,12 +287,12 @@ function wireSystemSections(ctx: Context, configs: PromptConfig[], registry: Reg
         text,
         ...(base.params?.complete === true ? { complete: true } : {}),
       }), `${name}: section ${base.id}`)
-      ordered.sections.push(orderedEntry(entryName, base))
+      ordered.sections.push({ name: entryName, config: base })
       if (base.params?.suppressRuntimeContext === true) {
         keep(systemPrompt.suppressRuntimeContext(), `${name}: suppressRuntimeContext ${base.id}`)
       }
     } catch (error) {
-      if (sourceError !== undefined) throw sourceError(error, base.sourceModuleId)
+      if (sourceError !== undefined) throw sourceError(error, base.moduleId)
       warnOnce(`${name}: system-section config ${base.id} failed: ${String(error instanceof Error ? error.message : error)}`)
     }
   }
@@ -268,7 +304,7 @@ async function resolvedContextText(ctx: Context, config: PromptConfig, context: 
   const resolved = await config.resolve!({ ...context, ctx, agent, session, toolCatalogNames: toolCatalogNames(context), signal: context.signal, decision: { kind: 'ok', messages: [] }, messages: [] })
   if (context.signal?.aborted || resolved == null) return ''
   if (config.fill === 'memory-context') return resolved.text ?? ''
-  const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.sourceModuleId!, context)
+  const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.moduleId!, context)
   const declared = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
   const variables = { ...declared, ...(resolved.variables !== null && typeof resolved.variables === 'object' ? resolved.variables : {}) }
   const literalKeys = new Set(Object.keys(snapshot?.session ?? {}).filter(key => !Object.hasOwn(resolved.variables ?? {}, key)))
@@ -313,11 +349,11 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
         name: entryName,
         order: base.order,
         text: section ? marker : (context: AssembleContext) => holderOf!(context).text,
-        ...group.some(config => config.fill === 'memory-context') ? { interpolate: false } : {},
+        ...base.fill === 'memory-context' ? { interpolate: false } : {},
       }), `${name}: conditional ${entryName}`)
-    } catch (error) { throw sourceError === undefined ? error : sourceError(error, base.sourceModuleId) }
+    } catch (error) { throw sourceError === undefined ? error : sourceError(error, base.moduleId) }
     bindings.push({ group, name: entryName, collection: section ? 'sections' : 'contexts', holderOf })
-    ordered[section ? 'sections' : 'contexts'].push(orderedEntry(entryName, base))
+    ordered[section ? 'sections' : 'contexts'].push({ name: entryName, config: base })
   }
   let active = true
   keep(() => { active = false }, `${name}: conditional text lifecycle`)
@@ -347,12 +383,12 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
         const render = async (final?: PromptPresentation) => {
           try {
             const reminder = actionMemoryReminder(config, frame)
-            const text = config.layer === 'runtime-context' && (config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy))
+            const text = config.layer === 'runtime-context' && needsResolver(config)
               ? await resolvedContextText(ctx, config, context, registry.get(original)!, warnOnce)
               : await configText(original, registry, warnOnce, context, true)
             if (!recheckMemoryReminder(config, frame, reminder)) return
             if (text.length) {
-              const stamp = reminder === undefined ? '' : `\n<!-- memory-reminder:${Buffer.from(JSON.stringify({ moduleId: config.sourceModuleId, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
+              const stamp = reminder === undefined ? '' : `\n<!-- memory-reminder:${Buffer.from(JSON.stringify({ moduleId: config.moduleId, pendingVersion: reminder.pendingVersion, epoch: reminder.epoch })).toString('base64')} -->`
               block.text = text + stamp
             }
           } catch (error) { warnOnce(`${name}: rule text ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`) }
@@ -375,7 +411,6 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
     if (configs.length > 0) warnOnce(`${name}: systemPrompt service unavailable — runtime-context configs skipped`)
     return disposers
   }
-  const needsResolver = (config: PromptConfig) => config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy)
   const staticConfigs = configs.filter((config) => !needsResolver(config))
   for (const group of textLayerGroups(staticConfigs)) {
     const base = group[0]!
@@ -392,9 +427,9 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
         order: base.order,
         text,
       }), `${name}: context ${base.id}`)
-      ordered.contexts.push(orderedEntry(entryName, base))
+      ordered.contexts.push({ name: entryName, config: base })
     } catch (error) {
-      if (sourceError !== undefined) throw sourceError(error, base.sourceModuleId)
+      if (sourceError !== undefined) throw sourceError(error, base.moduleId)
       if (base.linkedDelivery) throw error
       warnOnce(`${name}: runtime-context config ${base.id} failed: ${String(error instanceof Error ? error.message : error)}`)
     }
@@ -416,9 +451,9 @@ function wireRuntimeContexts(ctx: Context, configs: PromptConfig[], registry: Re
         ...config.fill === 'memory-context' ? { interpolate: false } : {},
       }), `${name}: context ${config.id}`)
       registered.set(contextName, { config, holderOf })
-      ordered.contexts.push(orderedEntry(contextName, config))
+      ordered.contexts.push({ name: contextName, config })
     } catch (error) {
-      if (sourceError !== undefined) throw sourceError(error, config.sourceModuleId)
+      if (sourceError !== undefined) throw sourceError(error, config.moduleId)
       warnOnce(`${name}: runtime-context placeholder ${config.id} failed: ${String(error instanceof Error ? error.message : error)}`)
     }
   }
@@ -458,11 +493,11 @@ export function pluginMessage(prefix: string, text: string, summary: string, sou
 function layerText(config: PromptConfig, agent: Agent, warnOnce: WarnOnce) {
   try {
     if (config.params?.templateEvaluation === true) return renderTemplate(config, { agent }, { enabled: config[SESSION_VARIABLES_DISABLED] !== true, warn: warnOnce })
-    const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.sourceModuleId!, { agent })
+    const snapshot = config[SESSION_VARIABLES_DISABLED] === true ? undefined : config.variableStore?.read(config.moduleId!, { agent })
     const variables = config[SESSION_VARIABLES_DISABLED] === true ? {} : snapshot?.effective ?? config.variables
     const literalKeys = new Set(Object.keys(snapshot?.session ?? {}))
     return config.texts
-      .map((item, index) => interpolateVariables(item, variables, agent?.session, undefined, `${config.sourceModuleId}:${config.id}#${index}`, literalKeys))
+      .map((item, index) => interpolateVariables(item, variables, agent?.session, undefined, `${config.moduleId}:${config.id}#${index}`, literalKeys))
       .filter((item) => item.length > 0)
       .join('\n\n')
   } catch (error) {
@@ -509,7 +544,7 @@ function wireTurnStops(configs: PromptConfig[], warnOnce: WarnOnce, on: On, turn
   const budgets: Budgets = turnStopBudgets ?? new Map()
 
   for (const config of configs) {
-    const source = config.sourceModuleId ?? ''
+    const source = config.moduleId ?? ''
     if (!budgets.has(source)) budgets.set(source, createTurnStopBudget())
     const budget = budgets.get(source)!
     disposers.push(on('agent/turn-stopping', (payload, _next, invocation) => {
@@ -654,7 +689,7 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
           if (text.length === 0) continue
           let delivered = subagentEndDeliveries.get(main.session)
           if (delivered === undefined) { delivered = new Map(); subagentEndDeliveries.set(main.session, delivered) }
-          const key = JSON.stringify([info.runId, config.sourceModuleId, config.id])
+          const key = JSON.stringify([info.runId, config.moduleId, config.id])
           if (delivered.has(key)) continue
           if (delivered.size >= MAX_TRACKED_SESSIONS) delivered.delete(delivered.keys().next().value!)
           delivered.set(key, true)
@@ -668,13 +703,9 @@ function wireSubagentEvents(ctx: LayerContext, configs: PromptConfig[], warnOnce
   }
 }
 
-function orderedEntry(name: string, config: PromptConfig) {
-  return { name, sequence: config.sequence ?? config.order ?? 0, order: config.order ?? 0 }
-}
-
 function orderedNamesOf(entries: OrderEntry[]) {
   return [...new Set([...entries]
-    .sort((left, right) => left.sequence - right.sequence || (left.order ?? 0) - (right.order ?? 0))
+    .sort((left, right) => compareTextPlacement(left.config, right.config))
     .map((entry) => entry.name))]
 }
 
@@ -706,10 +737,7 @@ function splitText(configs: PromptConfig[]) {
   const conditional: PromptConfig[] = []
   const regular: PromptConfig[] = []
   for (const config of configs) {
-    const dynamic = (config.layer === 'system-section' || config.layer === 'runtime-context')
-      && (typeof config.rule?.when === 'function' || typeof config.actionWhen === 'function'
-        || (config.rule !== undefined || config.params?.templateEvaluation === true) && config.params?.complete !== true && config.params?.suppressRuntimeContext !== true)
-    if (dynamic) conditional.push(config)
+    if (conditionalText(config)) conditional.push(config)
     else regular.push(config)
   }
   return { conditional, regular }
@@ -782,14 +810,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
   const groupsOf = (configs: PromptConfig[]) => {
     const groups: PromptConfig[][] = []
     for (const layer of ['system-section', 'runtime-context']) {
-      const { conditional, regular } = splitText(configs.filter(config => config.layer === layer))
-      groups.push(...textLayerGroups(conditional))
-      if (layer === 'system-section') groups.push(...textLayerGroups(regular))
-      else {
-        const resolver = regular.filter(config => config.strategy === 'placeholder' || !KNOWN_STRATEGIES.has(config.strategy))
-        const resolverSet = new Set(resolver)
-        groups.push(...textLayerGroups(regular.filter(config => !resolverSet.has(config))), ...resolver.map(config => [config]))
-      }
+      groups.push(...registrationGroups(configs.filter(config => config.layer === layer)))
     }
     const other = configs.filter(config => !['system-section', 'runtime-context'].includes(config.layer))
     return [...groups, ...other.map(config => [config])]
@@ -811,8 +832,8 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
       const byFirst = new Map(records.map(record => [registration(record.configs[0]!), record]))
       const retained = groups.map(group => {
         const record = byFirst.get(registration(group[0]!))
-        return record?.configs.length === group.length && group.every((config, index) =>
-          registration(record.configs[index]!) === registration(config) && record.configs[index]!.sourceModuleId === config.sourceModuleId) ? record : undefined
+        return record?.configs.length === group.length && sameTextTarget(record.configs[0]!, group[0]!) && group.every((config, index) =>
+          registration(record.configs[index]!) === registration(config) && record.configs[index]!.moduleId === config.moduleId) ? record : undefined
       })
       const retainedSet = new Set(retained)
       const removed = records.filter(record => !retainedSet.has(record))
@@ -845,7 +866,7 @@ export function createLayerRuntime(ctx: Context, warnOnce: WarnOnce, options: Op
     },
     commit(configs: PromptConfig[]) {
       if (!options.turnStopBudgets?.size) return
-      const owners = new Set(configs.map(config => config.sourceModuleId ?? ''))
+      const owners = new Set(configs.map(config => config.moduleId ?? ''))
       for (const owner of options.turnStopBudgets.keys()) if (!owners.has(owner)) options.turnStopBudgets.delete(owner)
     },
     entries: () => records.flatMap(record => record.handlers),

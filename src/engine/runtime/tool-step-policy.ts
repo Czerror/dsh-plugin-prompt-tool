@@ -82,8 +82,8 @@ export function toolStepPolicy(ctx: Context, { options, hostControls, assemblyFr
           const reason = missingStep ? `assembly.${field} requires a resolved tool step; skipped`
             : missingTool === undefined ? undefined : `tool condition ${JSON.stringify(missingTool)} target missing from resolved tool step; skipped`
           const plan = { entries: Object.freeze(hit ? edits.map(value => Object.freeze({ ...value })) : []),
-            plugin: `module:${entry.sourceModuleId}/rule:${entry.rule.id}`, warnOnce, owner: ctx }
-          const observation = Object.freeze<RuleOutcomeReport>({ moduleId: entry.sourceModuleId, ruleId: entry.rule.id, channel: field === 'toolDescriptions' ? 'tool:descriptions' : 'skill:descriptions',
+            plugin: `module:${entry.moduleId}/rule:${entry.rule.id}`, warnOnce, owner: ctx }
+          const observation = Object.freeze<RuleOutcomeReport>({ moduleId: entry.moduleId, ruleId: entry.rule.id, channel: field === 'toolDescriptions' ? 'tool:descriptions' : 'skill:descriptions',
             actionId: entry.id, agentId: context!.agent?.id, definitionRevision: entry.rule.definitionRevision,
             outcome: missingStep ? 'unavailable' : outcome,
             identityOutcome: missingStep ? 'target-mismatch' : hit ? 'matched' : outcome === 'error' ? 'error' : outcome === 'unavailable' ? 'condition-unavailable' : 'condition-miss',
