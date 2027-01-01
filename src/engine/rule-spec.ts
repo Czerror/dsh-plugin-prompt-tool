@@ -89,7 +89,7 @@ export function compileRulePlan(specs: readonly unknown[], options: CompileRules
       actions: Object.fromEntries(actions.filter(action => action.conditions !== undefined).map(action => [action.id, action.conditions])),
     }
     return {
-      id: rule.id, name: rule.name, layer: rule.layer, group: rule.group, groupScope: rule.groupScope ?? 'module', exclusive: rule.exclusive === true, enabled: rule.enabled !== false,
+      id: rule.id, name: rule.name, moduleName: options.moduleName, layer: rule.layer, group: rule.group, groupScope: rule.groupScope ?? 'module', exclusive: rule.exclusive === true, enabled: rule.enabled !== false,
       executionScope: rule.executionScope ?? 'agent',
       sequence, actions, strategyDir: actions.some(action => action.kind === 'inject-text') ? options.promptConfigOptions?.strategyDir : undefined,
       definition: rule, definitionRevision: revision,

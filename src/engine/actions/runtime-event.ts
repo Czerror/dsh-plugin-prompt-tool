@@ -16,13 +16,13 @@ export function prepareRuntimeEvent(action: Action, plugin: string): BindAction 
   const text = requireString(action.text, `${label}.text`, plugin)
   if (!text.trim()) throw new TypeError(`${plugin}: ${label}.text must be non-empty`)
 
-  return (ctx, { on, collect, agent, take, warnOnce }) => {
+  return (ctx, { on, collect, agent, take, warnOnce, ruleNotice }) => {
     let active = true
     collect(() => { active = false })
     const inject = (target?: Agent) => {
       if (!active || !target || (agent && agent !== target)) return
       try {
-        if (take(target)) target.inject(pluginMessage(label, text, `${action.kind} ${label}`))
+        if (take(target)) target.inject(pluginMessage(label, text, ruleNotice?.summary || '上下文提示', ruleNotice?.source))
       } catch (error) {
         warnOnce(`${plugin}: ${action.kind} action ${label} failed: ${actionFailure(error)}`)
       }

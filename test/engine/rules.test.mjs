@@ -54,11 +54,12 @@ const actor = () => ({ session: { id: 'session', header: {}, snapshotEvents: () 
 const textAction = (id, text, extra = {}) => ({ id, kind: 'inject-text', config: { id, layer: 'pre-step', text, ...extra } })
 
 test('统一规则：条件注入复用批处理，未命中不占去重，多个动作合并且只判定一次', async () => {
-  const rules = compileRules([{ id: 'notices', then: [
-    textAction('a', 'A', { mergeMode: 'merged', dedupe: 'batch' }),
+  const rules = compileRules([{ id: 'notices', name: '合并提示', then: [
+    textAction('a', undefined, { mergeMode: 'merged', dedupe: 'batch', templateFile: 'notice.yml' }),
     { id: 'hide', kind: 'instruction-policy', fileIds: ['README.md'], waterfallPosition: 'outermost' },
+    { id: 'empty', kind: 'pre-step-filter', blockKinds: [] },
     textAction('b', 'B', { mergeMode: 'merged', dedupe: 'batch' }),
-  ] }])
+  ] }], { promptConfigOptions: { loadTemplate: file => file && { text: 'A', source: { actionId: 'other' } } } })
   let hit = false; let reads = 0
   rules[0].when = () => { reads++; return hit }
   const h = harness()
@@ -71,6 +72,7 @@ test('统一规则：条件注入复用批处理，未命中不占去重，多�
   const included = await run(original)
   assert.equal(included.messages.length, 2, JSON.stringify({ warnings: h.warnings, reads, events: [...h.events.keys()] }))
   assert.deepEqual(included.messages[1].content.map(item => item.text), ['A', 'B'])
+  assert.deepEqual(included.messages[1].source, { kind: 'prompt-tool', moduleId: 'module', ruleId: 'notices', form: 'notice', summary: 'module / 合并提示' })
   assert.equal(included.startsRequestSeries, true)
   assert.equal(reads, 2)
   assert.equal((await run(included.messages)).messages.length, 2)
@@ -295,8 +297,8 @@ test('世界书读取模型回答，续跑忽略推理，锚点跟随可见消�
   const user = text => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
   const first = session.append('user/message', user('first'), { surfaceOp: 'append' })
   session.append('user/message', user('newer'), { surfaceOp: 'append' })
-  session.append('user/message', { ...user('seed'), source: { kind: 'plugin:seed', moduleId: 'book',
-    ruleId: 'story', actionId: 'seed', sessionId: session.id } }, { surfaceOp: 'append' })
+  session.append('user/message', { ...user('seed'), source: { kind: 'prompt-tool', moduleId: 'book',
+    ruleId: 'story', actionId: 'seed', form: 'notice', summary: '起点' } }, { surfaceOp: 'append' })
   session.append('assistant/message', { message: createAssistantMessage({ source: { provider: 'local', model: 'test' },
     content: [{ type: 'reasoning', text: 'continue' }, { type: 'text', text: 'answer' }] }) }, { surfaceOp: 'append' })
   session.append('user/message', user('earlier'), {
@@ -795,7 +797,11 @@ test('统一规则：缺失真实会话的 not 保持未知，any 中已知 true
   const unrelated = ruleFrame('agent/request', [{ name: 'bash', source: { kind: 'user' }, resultText: 'text' }, {}])
   for (const condition of missingFacts) assert.equal(ruleMatches(matchingRule(condition), unrelated), false, '同名参数不能补齐当前通道缺少的事实')
   assert.equal(ruleMatches(matchingRule(missingFacts[1]), ruleFrame('tools/post-execute', [{ agent: actor(), name: 'bash' }, { content: [] }])), true, '合法空工具结果是已知空文本，不是缺事实')
-  assert.equal(ruleMatches(matchingRule({ not: { source: { plugin: 'blocked' } } }), ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source: { kind: 'user' }, content: [] } }])), true, '已知source对象明确没有plugin可以判断')
+  const inbox = source => ruleFrame('agent/inbox/inserted', [{ agent: actor(), message: { source, content: [] } }])
+  const blocked = { source: { plugin: 'blocked' } }
+  assert.equal(ruleMatches(matchingRule({ not: blocked }), inbox({ kind: 'user' })), true, '已知source对象明确没有plugin可以判断')
+  assert.equal(ruleMatches(matchingRule(blocked), inbox({ kind: 'plugin:blocked' })), true)
+  assert.equal(ruleMatches(matchingRule(blocked), inbox({ kind: 'plugin:blocked', plugin: 'other' })), false)
 })
 
 test('移除停止序列按数组内容和顺序比较，相同补丁不消耗次数', async t => {
@@ -834,27 +840,40 @@ test('T15：dedupe=session 从已投递历史恢复，后续请求仍保持去�
   const h = harness()
   const rules = compileRules([{ id: 'persisted', then: [
     textAction('persisted', 'PERSISTED', { dedupe: 'session', position: 'before-all' }),
-    textAction('sibling', 'SIBLING', { dedupe: 'session', position: 'before-all' }),
+    textAction('sibling', 'SIBLING', { name: '同级提示', dedupe: 'session', position: 'before-all' }),
   ] }])
   const dispose = mountRuleSources(h.ctx, [{ moduleId: 'module', rules }])
   const agent = actor()
   const events = [{
     type: 'user/message',
     seq: 1,
-    data: { message: { id: 'm1', role: 'user', source: { kind: 'plugin:persisted' }, content: [{ type: 'text', text: 'PERSISTED' }] } },
+    data: { message: { id: 'm1', role: 'user', source: { kind: 'prompt-tool', moduleId: 'module', ruleId: 'persisted',
+      actionId: 'persisted', form: 'notice', summary: '已投递' }, content: [{ type: 'text', text: 'PERSISTED' }] } },
   }]
   agent.session.snapshotEvents = () => events
   const step = async () => {
     const decision = await h.run('agent/pre-step', [{ agent }], () => ({
       kind: 'enter', messages: [{ id: 'u', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'USER' }] }],
     }))
-    return { texts: decision.messages.flatMap(message => message.content.map(block => block.text)) }
+    return { source: decision.messages[0].source, texts: decision.messages.flatMap(message => message.content.map(block => block.text)) }
   }
   const first = await step()
   assert.deepEqual(first.texts, ['SIBLING', 'USER'], '整表命中已投递的那条 → 不注入；同位置兄弟照常')
+  assert.deepEqual(first.source, { kind: 'prompt-tool', moduleId: 'module', ruleId: 'persisted', actionId: 'sibling', form: 'notice', summary: 'module / 同级提示' })
   const second = await step()
   assert.deepEqual(second.texts, first.texts, '第二步的注入层、次数与同位置兄弟都不变')
   dispose()
+
+  const shared = compileRules([{ id: 'shared', then: ['a', 'b'].map(id =>
+    textAction(id, id, { identity: { field: 'plugin', value: 'same' }, position: 'before-all', dedupe: 'session' })) }])
+  const release = mountRuleSources(h.ctx, [{ moduleId: 'module', rules: shared }])
+  const initial = await step()
+  assert.deepEqual(initial.texts, ['a', 'b', 'USER'])
+  assert.equal(initial.source.plugin, 'same')
+  assert.equal(initial.source.actionId, 'a')
+  events.push({ type: 'user/message', seq: 2, data: { role: 'user', source: initial.source, content: [{ type: 'text', text: 'a' }] } })
+  assert.deepEqual((await step()).texts, ['b', 'USER'], '相同来源名不能代替各自的去重身份')
+  release()
 })
 
 test('if/then/else：条件命中执行 then、不命中执行 else', async () => {

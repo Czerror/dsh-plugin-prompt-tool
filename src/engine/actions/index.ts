@@ -1,4 +1,5 @@
 import type { Action, BindChannel, Miss, PromptConfigCompileOptions } from './shared.ts'
+import type { RuleNotice } from '../delivery.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { WarnOnce } from '../shared.ts'
@@ -11,6 +12,7 @@ import { actionSupportsWhen, actionExecutionPoint, withWhen, channelBinder, supp
 
 interface ActionOptions {
   plugin?: string
+  ruleNotice?: RuleNotice
   agent?: Agent
   on?: BindChannel
   when?: Parameters<typeof withWhen>[1]
@@ -76,7 +78,7 @@ export function prepareAction(action: Action, options: ActionOptions = {}) {
       }
     }
     try {
-      bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent })
+      bind?.(ctx, { warnOnce, on, collect, take, onMiss, standalone: options.on === undefined, agent: options.agent, ruleNotice: options.ruleNotice })
       if (options.on === undefined) keepDisposer(ctx, dispose, `${plugin}: action ${labelOf(action)}`)
     } catch (error) { dispose(); throw error }
     dispose.miss = missHandlers.length === 0 ? undefined : missAll

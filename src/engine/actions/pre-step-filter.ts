@@ -1,7 +1,13 @@
 import type { Action, BindAction } from './shared.ts'
 import { actionFailure, NAME_LIST, labelOf } from './shared.ts'
-import { isPluginKind } from '../delivery.ts'
+import { isPluginKind, pluginIdentityOf } from '../delivery.ts'
 import { instructionHintMessages } from '../instruction-hint.ts'
+
+export function hasPreStepFilter(action: Action) {
+  return action.sources !== undefined || action.keepKinds !== undefined || action.instructionHint !== undefined
+    || (Array.isArray(action.blockKinds) && action.blockKinds.length > 0)
+    || (Array.isArray(action.blockPlugins) && action.blockPlugins.length > 0)
+}
 
 export function preparePreStepFilter(action: Action, plugin: string): BindAction | undefined {
   const label = labelOf(action)
@@ -22,8 +28,8 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
     throw new TypeError(`${plugin}: ${label} cannot combine blockKinds with sources or keepKinds`)
   }
   const excludeKinds = blockKinds !== undefined && blockKinds.size > 0
-  if (sources === undefined && keepKinds === undefined && !excludeKinds && blockPlugins === undefined && action.instructionHint === undefined) return
-  return (_ctx, { warnOnce, on, collect, take }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
+  if (!hasPreStepFilter(action)) return
+  return (_ctx, { warnOnce, on, collect, take, ruleNotice }) => collect(on('agent/pre-step', async ({ agent, messages: claimed } = {}, next) => {
     const decision = await next()
     try {
       if (decision?.kind === 'reject') return decision
@@ -46,13 +52,13 @@ export function preparePreStepFilter(action: Action, plugin: string): BindAction
           const source = message?.source
           if (blockKinds?.has(source?.kind)) return false
           if (!blockPlugins || !isPluginKind(source?.kind)) return true
-          const name = source && 'plugin' in source ? source.plugin : undefined
+          const name = pluginIdentityOf(source)
           return typeof name !== 'string' || !blockPlugins.has(name.toLowerCase())
         })
       }
       if (action.instructionHint !== undefined) {
         const instructionHinted = agent?.session?.deriveMessages?.().some(message => (message?.source?.kind as string) === 'instruction-hint') === true
-        messages = instructionHintMessages(messages, { instructionHinted }, plugin, { messageTemplate: action.instructionHint })
+        messages = instructionHintMessages(messages, { instructionHinted }, { messageTemplate: action.instructionHint }, ruleNotice)
       }
       const changed = messages.length !== decision.messages.length || messages.some((message, index) => message !== decision.messages[index])
       return changed && take({ agent }) ? { ...decision, messages } : decision

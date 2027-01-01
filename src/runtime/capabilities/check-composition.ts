@@ -1,16 +1,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { pluginKind, pluginOwner } from '../../engine/delivery.ts'
-import { identityOf } from '../../engine/delivery.ts'
 import { isDelegated } from '../../engine/shared.ts'
 import { completeRuleSections, hasSectionAppend, type CompiledRule, type RuleAudience } from '../../engine/rule-spec.ts'
 import type { PreparedAssembly } from './prepare-module.ts'
 import { planRegistrations } from './plan-registrations.ts'
-
-function ruleKeyOf(config: Record<string, unknown>): string {
-  return `${String(config.ruleId)}\u0000${String(config.ruleActionIndex)}`
-}
-
-export interface DuplicateIdentity { channel: 'plugin' | 'kind'; identity: string; suspectedCopy: boolean; moduleIds: string[] }
 
 function completeSectionsOf(prepared: PreparedAssembly[], audience: RuleAudience): string[] {
   return prepared.flatMap(item => completeRuleSections(item.rules, audience).map((id: string) => `${item.moduleId}/${id}`))
@@ -31,42 +23,6 @@ export function validateCrossModuleGroups(prepared: PreparedAssembly[]): void {
   }
 }
 
-function dedupeConfigsOf(prepared: PreparedAssembly[]): Array<{ moduleId: string; config: Record<string, unknown> }> {
-  const found: Array<{ moduleId: string; config: Record<string, unknown> }> = []
-  for (const item of prepared) {
-    for (const rule of item.rules) {
-      if (rule.enabled === false) continue
-      for (const action of rule.actions) {
-        if (action.kind !== 'inject-text') continue
-        const config = action.compiledConfig
-        if (config === undefined || (config.dedupe !== 'session' && config.dedupe !== 'batch')) continue
-        found.push({ moduleId: item.moduleId, config })
-      }
-    }
-  }
-  return found
-}
-
-export function duplicateDedupeIdentities(prepared: PreparedAssembly[]): DuplicateIdentity[] {
-  const declarations = dedupeConfigsOf(prepared).flatMap(({ moduleId, config }) => {
-    const pluginIdentity = identityOf(config)
-    const declaredKind = pluginOwner(config.sourceKind) !== String(config.id) ? config.sourceKind : undefined
-    return [
-      { key: pluginKind(pluginIdentity), channel: 'plugin' as const, identity: pluginIdentity, copyKey: ruleKeyOf(config), moduleId },
-      ...(typeof declaredKind === 'string' && declaredKind.length > 0 ? [{ key: `kind:${declaredKind}`, channel: 'kind' as const, identity: declaredKind, copyKey: ruleKeyOf(config), moduleId }] : []),
-    ]
-  })
-  const byKey = new Map<string, { channel: 'plugin' | 'kind'; identity: string; copyKeys: Set<string>; moduleIds: Set<string> }>()
-  for (const { key, channel, identity, copyKey, moduleId } of declarations) {
-    const entry = byKey.get(key) ?? { channel, identity, copyKeys: new Set<string>(), moduleIds: new Set<string>() }
-    entry.copyKeys.add(copyKey)
-    entry.moduleIds.add(moduleId)
-    byKey.set(key, entry)
-  }
-  return [...byKey.values()].filter((entry) => entry.moduleIds.size > 1)
-    .map((entry) => ({ channel: entry.channel, identity: entry.identity, suspectedCopy: entry.copyKeys.size === 1, moduleIds: [...entry.moduleIds].sort() }))
-}
-
 export function validatePrepared(agent: Agent, prepared: PreparedAssembly[]) {
   const registrations = planRegistrations(prepared)
   validateCrossModuleGroups(prepared)
@@ -79,7 +35,7 @@ export function validatePrepared(agent: Agent, prepared: PreparedAssembly[]) {
       throw new Error(`Agent ${agent.id} 的 ${audience} 同时声明了 sections.append（${appendModules.join('、')}）与 complete。请在同一受众二选一`)
     }
   }
-  return { prepared, registrations, duplicateIdentities: duplicateDedupeIdentities(prepared) }
+  return { prepared, registrations }
 }
 
 export type AgentPlan = ReturnType<typeof validatePrepared>

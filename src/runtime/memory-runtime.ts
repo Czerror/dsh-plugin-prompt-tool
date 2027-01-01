@@ -24,7 +24,7 @@ import { evaluateTemplate } from '../engine/template-evaluation.ts'
 import { interpolateVariables, stripUnresolvedRefs } from '../engine/interpolate.ts'
 import { readMemoryPressure } from './memory-pressure.ts'
 import type { MemoryPressure } from './memory-pressure.ts'
-import { createMemoryReminder, advanceReminders, emptyReminders, noticeKind } from './memory-reminder.ts'
+import { createMemoryReminder, advanceReminders, emptyReminders } from './memory-reminder.ts'
 import { recoveryObservationOf } from '../engine/generation-recovery.ts'
 import type { RuleMemoryReminder } from '../engine/rule-runtime.ts'
 import { createSourceRetrievalProvider } from './source-retrieval.ts'
@@ -53,7 +53,6 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   const acceptedDelivery = createMemoryDelivery()
   const turns = new WeakMap<Agent['session'], { messageId?: string }>()
   const queued = new WeakMap<Agent['session'], Array<{ id: string; entryId: string; programCallId: string; missing?: boolean }>>()
-  const noticePlugin = 'memory-ledger-receipt'
   const delivered = new Map<string, string>()
   const recordDelivery = (key: string, time: number) => {
     delivered.set(key, new Date(time).toISOString())
@@ -82,7 +81,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     const sessionData = scope.sessionData
     const registration = sessionData.register<string, SessionActivity>({
       key: activityKey,
-      init: header => ({ time: null, latestUserSeq: -1, reminders: emptyReminders(header.id) }),
+      init: (_, inheritedEventCount) => ({ time: null, latestUserSeq: -1, reminders: emptyReminders(inheritedEventCount) }),
       apply: (state, event) => {
         const reminders = advanceReminders(state.reminders, event)
         const time = activityEventTypes.has(event.type) && Number.isFinite(event.time) ? event.time : state.time
@@ -313,9 +312,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         const ids = owner.pendingEntryIds(source(id, agent), session.id, new Set(rows.map(row => row.entryId)))
         if (!ids.length) continue
         const refs = ids.slice(0, 2).map(entryId => id + ' / ' + entryId)
-        const notice = pluginMessage(noticePlugin, refs.join('\n'), '待整理记录')
-        const receipt = { ...notice.source, kind: noticeKind, plugin: noticePlugin, moduleId: id } as const
-        messages.push({ ...notice, source: receipt })
+        messages.push(pluginMessage('memory-ledger-receipt', refs.join('\n'), '待整理记录', { moduleId: id, memoryLedgerReceipt: true }))
       }
       return { ...decision, messages }
     } catch {
@@ -357,11 +354,11 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
         if (!idleTurn.aborted) ctx.logger?.warn?.('辅助任务失败：' + String(error))
       })
     }
-    if (event.type !== 'user/message') return
+    if (event.type !== 'user/message' || !session.isOwnSeq(event.seq)) return
     const observed = eventMessage(event)?.source
     const changeSource = deliverySource(observed)
     if (changeSource) {
-      if (changeSource.sessionId !== session.id || !session.surface.nodes.includes(event.seq)) return
+      if (!session.surface.nodes.includes(event.seq)) return
       const message = session.deriveEventMessage(event), text = messageText(message)
       const key = JSON.stringify([changeSource.moduleId, session.id])
       if (deliverySource(message?.source)?.memoryDelivery.digest === changeSource.memoryDelivery.digest

@@ -48,6 +48,7 @@ export interface CompiledRuleAction {
   waterfallPosition: string
   actionIndex: number
   compiledConfig?: PromptConfig
+  deliveryActionId?: string
   actionWhen?: Predicate
   bypassRuleWhen?: boolean
   conditions?: unknown
@@ -63,6 +64,7 @@ export interface CompiledRule {
   readonly definition: Readonly<RuleDefinition>
   readonly definitionRevision?: string
   readonly executionScope: 'agent' | 'process'
+  moduleName?: string
   name?: string
   layer?: string
   enabled: boolean
@@ -88,6 +90,7 @@ export interface PromptConfigCompileOptions {
 
 export interface CompileRulesOptions {
   moduleId?: string
+  moduleName?: string
   ruleRevisions?: Record<string, string>
   sourceModuleId?: string
   configOrder?: Record<string, number>

@@ -99,7 +99,7 @@ export function createAgentAssembly(ctx: Context, options: AgentAssemblyOptions)
   const snapshots = createModuleSnapshots(options.moduleRoot, warnOnce)
   const { readDefinitions, sourceSignature, unchanged } = snapshots
   const mounts = createAgentMounts(ctx, options, {
-    warn, warnOnce, ruleDiagnostics,
+    warn, ruleDiagnostics,
     isActive: agent => active && !disposed.has(agent),
     accepted(agent, item) {
       let good = lastGood.get(agent)

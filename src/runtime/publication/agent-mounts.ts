@@ -25,7 +25,6 @@ interface PublicationHooks {
   accepted(agent: Agent, item: PreparedAssembly): void
   failed(agent: Agent, owners: PreparedAssembly[], error: unknown): void
   warn(error: unknown): void
-  warnOnce(message: string): void
   ruleDiagnostics: RuleDiagnosticsLedger
 }
 
@@ -47,7 +46,7 @@ export function mountRecoveryFailed(error: unknown): boolean {
 }
 
 export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, hooks: PublicationHooks) {
-  const { warn, warnOnce, ruleDiagnostics } = hooks
+  const { warn, ruleDiagnostics } = hooks
   const isActive = (agent: Agent) => hooks.isActive(agent) && ctx.fiber.isLive && agent.ctx.fiber.isLive
   const persona = inheritedPersona(ctx, options.personaCapture, warn)
   const memory = () => ctx.get(MEMORY_CONTEXT_SERVICE) as MemoryRuntimeHooks | undefined
@@ -99,7 +98,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   const mount = (agent: Agent, plan: AgentPlan, snapshot: SourceSnapshot, assertCurrent?: () => void) => withAgent(agent, async () => {
     if (!isActive(agent)) return
     assertCurrent?.()
-    const { prepared, duplicateIdentities } = plan
+    const { prepared } = plan
     for (const item of prepared) for (const name of item.services) {
       if (agent.ctx.get(name) === undefined) throw Object.assign(new Error(`模块 ${item.moduleId} 挂载所需宿主能力不可用：${name}`), { sourceModuleId: item.moduleId })
     }
@@ -168,12 +167,6 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
       record.dependencies = snapshot.dependencies
       record.stamp = snapshot.stamp; record.content = snapshot.content; record.committed = true
       detachRemoved(agent, previousModuleIds, record.moduleIds)
-      for (const item of duplicateIdentities) {
-        const where = item.channel === 'kind' ? `显式 sourceKind ${JSON.stringify(item.identity)}` : `去重身份 ${JSON.stringify(item.identity)}`
-        warnOnce(item.suspectedCopy
-          ? `模块 ${item.moduleIds.join('、')} 疑似由复制产生同一个${where}（dedupe: session/batch）：去重按模块各记一份，两份正文都会注入，请改 rule id 或显式 identity 以区分`
-          : `模块 ${item.moduleIds.join('、')} 声明了同一个${where}（dedupe: session/batch）：去重按模块各记一份，两模块各自注入；同一模块内才共享这份去重`)
-      }
     } catch (error) {
       record.moduleIds = previousModuleIds
       if (mountRecoveryFailed(error)) {
@@ -185,7 +178,7 @@ export function createAgentMounts(ctx: Context, options: AgentAssemblyOptions, h
   })
 
   const restore = (agent: Agent, prepared: PreparedAssembly[], snapshot: SourceSnapshot) =>
-    mount(agent, { prepared, registrations: planRegistrations(prepared), duplicateIdentities: [] }, snapshot)
+    mount(agent, { prepared, registrations: planRegistrations(prepared) }, snapshot)
 
   function attachToolSteps(knows: (agent: Agent) => boolean, ensureFresh: (agent: Agent) => Promise<void>) {
     return installToolStepAssembly(ctx, {

@@ -19,10 +19,11 @@ import { resolveRealWithin } from './path-safety.ts'
 import { booleanOption, createWarnOnce, getService, parsePromoteOn, validateConfig } from './shared.ts'
 import { PRE_STEP_COORDINATOR_SERVICE } from './service-names.ts'
 import { instructionBlocks } from './instruction-blocks.ts'
+import { notice, type RuleNotice } from './delivery.ts'
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
-    'instruction-hint': { kind: 'instruction-hint'; form: 'hint'; plugin?: string }
+    'instruction-hint': { kind: 'instruction-hint'; form: 'notice'; summary: string }
   }
 }
 
@@ -107,14 +108,13 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
 
   return async ({ ctx, agent, session: target }: Pick<PromptFrame, 'ctx' | 'session'> & { agent?: Agent & { signal?: AbortSignal } }) => {
     const session = target!
-    const id = `instruction-hint-${session.id}-${randomUUID()}`
     if (customText.length > 0) {
-      return { id, text: customText, source: { kind: 'instruction-hint', form: 'hint' } }
+      return { text: customText, source: { kind: 'instruction-hint' } }
     }
     if (file.length > 0) {
       const content = readBoundInstructionFile(file, session.header?.cwd ?? process.cwd())
       return content.length > 0
-        ? { id, text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file', form: 'instructions' } }
+        ? { text: `Instructions from: ${fileLabel}\n\n${content}`, source: { kind: 'instruction-file' } }
         : null
     }
     if (templateOf(config.params, 'projectTemplate').trim().length === 0 && templateOf(config.params, 'globalTemplate').trim().length === 0) return null
@@ -124,7 +124,7 @@ export function createInstructionHintResolver(config: Partial<Pick<PromptConfig,
     const found = await collectInstructionFiles(fs, cwd, agent!.signal)
     const text = buildInstructionHintText(found, scope, config.params)
     return text.length > 0
-      ? { id, text, source: { kind: 'instruction-hint', form: 'hint' } }
+      ? { text, source: { kind: 'instruction-hint' } }
       : null
   }
 }
@@ -143,7 +143,7 @@ export function extractInstructionPaths(message: UserMessage) {
   return paths
 }
 
-export function buildInstructionHint(original: UserMessage, paths: readonly string[], sourceName = 'instruction-hint', templates: Templates = {}): UserMessage {
+export function buildInstructionHint(original: UserMessage, paths: readonly string[], templates: Templates, ruleNotice?: RuleNotice): UserMessage {
   const template = templateOf(templates, 'messageTemplate')
   if (template.trim().length === 0) return original
   const text = interpolateStatic(template, { FILES: paths.join(', '), SUFFIX: templateOf(templates, 'suffixTemplate') }, undefined, 'messageTemplate')
@@ -155,11 +155,11 @@ export function buildInstructionHint(original: UserMessage, paths: readonly stri
       type: 'text',
       text,
     }],
-    source: { kind: 'instruction-hint', form: 'hint', plugin: sourceName },
+    source: { kind: 'instruction-hint', ...ruleNotice?.source, ...notice(ruleNotice?.summary || '指令提示') },
   }
 }
 
-export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean }, sourceName = 'instruction-hint', templates: Templates = {}) {
+export function instructionHintMessages(messages: UserMessage[], state: { instructionHinted: boolean }, templates: Templates, ruleNotice?: RuleNotice) {
   if (templateOf(templates, 'messageTemplate').trim().length === 0) return messages
   const kept = []
   for (const message of messages) {
@@ -173,7 +173,7 @@ export function instructionHintMessages(messages: UserMessage[], state: { instru
       kept.push(message)
       continue
     }
-    const hint = buildInstructionHint(message, paths, sourceName, templates)
+    const hint = buildInstructionHint(message, paths, templates, ruleNotice)
     if (hint === message) { kept.push(message); continue }
     if (state.instructionHinted) continue
     state.instructionHinted = true
@@ -216,7 +216,7 @@ export function apply(ctx: Context, config: unknown, { report }: { report?(state
           ? coordinator.filterInstructions(agent, decision.messages, payload)
           : decision.messages
         const hintState = { instructionHinted: hasVisibleInstructionHint(agent.session) }
-        return { ...decision, messages: instructionHintMessages(messages, hintState, name, source) }
+        return { ...decision, messages: instructionHintMessages(messages, hintState, source) }
       } catch (error) {
         warnOnce(`${name}: instruction hint conversion failed, keeping messages: ${String((error as Error)?.message || error)}`)
         return decision

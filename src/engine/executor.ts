@@ -15,7 +15,7 @@ import {
   matchesModel,
   newMessageId,
 } from './shared.ts'
-import { eventMessage, moduleIdOf, moduleOf, pluginIdentityOf, identityOf, identityStampOf, identityHit, injectedMessage, actionStamp, findActionDelivery } from './delivery.ts'
+import { eventMessage, deliveryOf, identityStampOf, identityHit, injectedMessage, notice, ruleSummary, type RuleDelivery } from './delivery.ts'
 import { interpolateVariables } from './interpolate.ts'
 import { createEpochPromotion } from './compaction-epoch.ts'
 import { wireLayers } from './layers.ts'
@@ -82,12 +82,11 @@ function coordinatorOf(ctx: Context) {
 }
 
 function hasInBatch(config: PromptConfig, messages: PromptMessage[]) {
-  const value = identityOf(config)
-  return messages.some((message) => identityHit(message?.source, config, value))
+  return messages.some(message => identityHit(message.source, config))
 }
 
-function memoKey(field: string, moduleId: string | undefined, value: string, stamp: string) {
-  return `${field}\u0000${moduleId ?? ''}\u0000${stamp}\u0000${value}`
+function memoKey({ moduleId, ruleId, actionId }: Partial<RuleDelivery>, stamp: string) {
+  return JSON.stringify([moduleId, ruleId, actionId, stamp])
 }
 
 function contextStamp(session: Session) {
@@ -110,33 +109,15 @@ function deliveredSessions(memo: Memo, key: string) {
 export function confirmDelivered(memo: Memo | null | undefined, session: Session | undefined | null, event: unknown) {
   if (memo === null || memo === undefined || session === null || session === undefined) return
   const source = eventMessage(event)?.source
-  if (source === null || typeof source !== 'object') return
-  const moduleId = moduleOf(source)
+  if (typeof source?.ruleId !== 'string') return
   const stamp = contextStamp(session)
-  if (stamp === null) return
-  for (const field of ['plugin', 'kind']) {
-    const value = source[field]
-    if (typeof value !== 'string' || value.length === 0) continue
-    deliveredSessions(memo, memoKey(field, moduleId, value, stamp)).add(session.id)
-  }
-  const plugin = pluginIdentityOf(source)
-  if (plugin !== undefined && source.plugin === undefined) {
-    deliveredSessions(memo, memoKey('plugin', moduleId, plugin, stamp)).add(session.id)
-  }
+  if (stamp !== null) deliveredSessions(memo, memoKey(source, stamp)).add(session.id)
 }
 
 function alreadyDelivered(config: PromptConfig, session: Session, memo: Memo, frame: RuleFrame) {
-  if (config.linkedDelivery) {
-    const messages = frameHistory(session, frame.subject).messages
-    return config.mergeMode === 'merged'
-      ? injectedMessage(config, session, messages) !== undefined : findActionDelivery(session, config, messages) !== undefined
-  }
+  if (config.linkedDelivery) return injectedMessage(config, session, frameHistory(session, frame.subject).messages) !== undefined
   const stamp = contextStamp(session)
-  const modules = [moduleIdOf(config, 'sourceModuleId') ?? '', '']
-  const confirmed = (field: string, value: string) => stamp !== null && modules.some((moduleId) =>
-    memo.get(memoKey(field, moduleId, value, stamp))?.has(session.id) === true)
-  if (confirmed('plugin', identityOf(config))) return true
-  if (typeof config.sourceKind === 'string' && confirmed('kind', config.sourceKind)) return true
+  if (stamp !== null && memo.get(memoKey(deliveryOf(config), stamp))?.has(session.id)) return true
   const message = injectedMessage(config, session, frameHistory(session, frame.subject).messages)
   if (message === undefined) return false
   if (session.id !== undefined) confirmDelivered(memo, session, { data: { message } })
@@ -154,39 +135,28 @@ function userAnchorIndex(messages: PromptMessage[]) {
   return -1
 }
 
-function downgradeRole(config: PromptConfig, requested: unknown, warnOnce: WarnOnce) {
-  if (typeof requested !== 'string' || requested === PRE_STEP_ROLE) return undefined
-  warnOnce(`${name}: config ${String(config?.id ?? '<unknown>')} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
-  return requested
-}
-
 function contentOf({ resolved }: Due): readonly unknown[] {
   return Array.isArray(resolved.content) ? resolved.content : [{ type: 'text', text: resolved.text }]
 }
 
-function buildMessage(group: Due[], warnOnce: WarnOnce, session: Session) {
+function buildMessage(group: Due[], warnOnce: WarnOnce) {
   const base = group[0]!
   const { config, resolved } = base
-  const sourceValue = identityOf(config)
-  const requested = downgradeRole(config, typeof resolved.role === 'string' ? resolved.role : config.role, warnOnce)
-  const moduleId = moduleIdOf(config, 'sourceModuleId')
-  const source = resolved.source !== null && typeof resolved.source === 'object'
-    ? {
-        ...resolved.source,
-        plugin: typeof resolved.source.plugin === 'string' && resolved.source.plugin.length > 0 ? resolved.source.plugin : sourceValue,
-        ...(resolved.source.kind === undefined ? { kind: identityStampOf({ ...config, sourceKind: undefined }).kind } : {}),
-        ...(moduleId === undefined ? {} : { moduleId }),
-      }
-    : {
-        ...identityStampOf(config),
-        ...(typeof config.form === 'string' ? { form: config.form } : {}),
-        ...(typeof config.summary === 'string' && config.summary.length > 0 ? { summary: config.summary } : {}),
-      }
+  const source: NonNullable<PromptMessage['source']> = {
+    ...identityStampOf(config, resolved.source?.kind),
+    ...(config.form === 'notice' ? notice(ruleSummary(config)) : { form: config.form, ...(config.summary && { summary: config.summary }) }),
+  }
+  if (resolved.source?.memoryDelivery) source.memoryDelivery = resolved.source.memoryDelivery
+  for (const entry of group) {
+    const requested = entry.resolved.role ?? entry.config.role
+    if (requested && requested !== PRE_STEP_ROLE) warnOnce(`${name}: config ${entry.config.id} role ${JSON.stringify(requested)} cannot be injected in pre-step, message downgraded to "${PRE_STEP_ROLE}"`)
+    if (entry.resolved.source?.memoryReminder) source.memoryReminder = entry.resolved.source.memoryReminder
+  }
   return {
-    id: typeof resolved.id === 'string' && resolved.id.length > 0 ? resolved.id : newMessageId(config.id),
+    id: newMessageId(config.id),
     role: PRE_STEP_ROLE,
     content: group.length === 1 ? contentOf(base) : group.flatMap(contentOf),
-    source: { ...source, ...actionStamp(config, session), ...(requested === undefined ? {} : { requestedRole: requested }) },
+    source,
   }
 }
 
@@ -489,7 +459,8 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
       // 增量回执校验单个动作的正文摘要，合并会丢失其他动作的来源。
       if (entry.config.fill !== 'memory-context-changes' && base?.fill !== 'memory-context-changes'
         && entry.config.mergeMode === 'merged' && base?.mergeMode === 'merged'
-        && entry.config.sourceModuleId === base.sourceModuleId) previous!.push(entry)
+        && entry.config.sourceModuleId === base.sourceModuleId && entry.config.ruleId === base.ruleId
+        && entry.config.deliveryActionId === base.deliveryActionId) previous!.push(entry)
       else {
         const group = [entry]
         orderedGroups.push(group)
@@ -500,18 +471,7 @@ async function runPromptConfigBatch(options: Batch & { placement?: Placement; sc
     const planned = []
     for (const group of orderedGroups) {
       const base = group[0]!
-      const message = buildMessage(group, warnOnce, agent.session)
-      if (group.length > 1) {
-        if (message.source !== null && typeof message.source === 'object') {
-          message.source = { ...message.source, plugin: identityOf(base.config) }
-        }
-        for (const entry of group.slice(1)) {
-          const requested = downgradeRole(entry.config, typeof entry.resolved.role === 'string' ? entry.resolved.role : entry.config.role, warnOnce)
-          if (requested !== undefined && message.source.requestedRole === undefined) {
-            message.source = { ...message.source, requestedRole: requested }
-          }
-        }
-      }
+      const message = buildMessage(group, warnOnce)
       planned.push({ position: base.config.position, message, group })
     }
 

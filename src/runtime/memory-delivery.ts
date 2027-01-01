@@ -1,4 +1,5 @@
 import { revisionOf as digest } from '../host/module-write.ts'
+import { isPluginKind } from '../engine/delivery.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MemoryContextParts } from '../host/memory-context.ts'
 import { renderMemoryContext, memoryContributionTag } from '../host/memory-context.ts'
@@ -6,9 +7,8 @@ import { renderMemoryContext, memoryContributionTag } from '../host/memory-conte
 interface MemoryDeliverySource {
   kind: string
   moduleId: string
-  sessionId: string
   ruleId: string
-  actionId: string
+  actionId?: string
   memoryDelivery: { version: 1; audience: string; form: 'baseline' | 'update'; digest: string; previous?: string; parts: Record<string, string>; textDigest: string }
 }
 export function deliverySource(value: unknown): MemoryDeliverySource | undefined {
@@ -16,16 +16,16 @@ export function deliverySource(value: unknown): MemoryDeliverySource | undefined
   const source = value as Record<string, unknown>, delivery = source.memoryDelivery
   if (!delivery || typeof delivery !== 'object') return
   const stamp = delivery as Record<string, unknown>
-  if (typeof source.kind === 'string' && source.kind.startsWith('plugin:') && source.kind === `plugin:${source.plugin}` && typeof source.moduleId === 'string'
+  if (typeof source.kind === 'string' && isPluginKind(source.kind) && typeof source.moduleId === 'string'
     && typeof source.ruleId === 'string'
-    && typeof source.sessionId === 'string' && typeof source.actionId === 'string' && stamp.version === 1
+    && (source.actionId === undefined || typeof source.actionId === 'string') && stamp.version === 1
     && typeof stamp.audience === 'string'
     && (stamp.form === 'baseline' || stamp.form === 'update') && typeof stamp.digest === 'string' && /^[a-f0-9]{64}$/.test(stamp.digest)
     && typeof stamp.textDigest === 'string' && /^[a-f0-9]{64}$/.test(stamp.textDigest)
     && stamp.parts !== null && typeof stamp.parts === 'object' && !Array.isArray(stamp.parts)
     && Object.values(stamp.parts).every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash))
     && (stamp.form === 'baseline' || typeof stamp.previous === 'string')) return {
-      kind: source.kind, moduleId: source.moduleId, sessionId: source.sessionId, ruleId: source.ruleId, actionId: source.actionId,
+      kind: source.kind, moduleId: source.moduleId, ruleId: source.ruleId, actionId: source.actionId,
       memoryDelivery: stamp as Delivery,
     }
 }
@@ -47,6 +47,7 @@ const chainKey = (id: string, audience: string, { ruleId, actionId }: Action) =>
 export function createMemoryDelivery() {
   const cursors = new WeakMap<Session, { generation: number; end: Session['seq']; nodes: number; chains: Map<string, Delivery> }>()
   return async function accepted(session: Session, id: string, audience: string, signal?: AbortSignal, action: Action = {}): Promise<Delivery | undefined> {
+    signal?.throwIfAborted()
     const { surface, seq: end } = session
     const generation = surface.contentGeneration
     const prior = cursors.get(session)
@@ -65,10 +66,10 @@ export function createMemoryDelivery() {
       const event = events[seq - start]
       if (event?.type !== 'user/message') continue
       const raw = deliverySource(event.data.source)
-      if (!raw || raw.sessionId !== session.id) continue
+      if (!raw) continue
       const message = session.deriveEventMessage(event)
       const source = deliverySource(message?.source)
-      if (!source || source.sessionId !== session.id || source.kind !== raw.kind || source.moduleId !== raw.moduleId
+      if (!source || source.kind !== raw.kind || source.moduleId !== raw.moduleId
         || source.ruleId !== raw.ruleId || source.actionId !== raw.actionId || source.memoryDelivery.audience !== raw.memoryDelivery.audience) continue
       const stamp = source.memoryDelivery, chain = chainKey(source.moduleId, stamp.audience, source)
       const body = messageText(message)

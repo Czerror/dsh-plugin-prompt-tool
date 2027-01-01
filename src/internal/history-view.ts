@@ -7,6 +7,9 @@ interface HistoryEvent {
   data: PromptMessage & { message?: PromptMessage; turn?: number; name?: string; arguments?: unknown }
 }
 export interface DeliverySource extends Record<string, unknown> {
+  moduleId?: string
+  ruleId?: string
+  actionId?: string
   sections?: Array<{ name?: string; text?: string }>
 }
 export interface Message { source?: DeliverySource; [key: string]: unknown }

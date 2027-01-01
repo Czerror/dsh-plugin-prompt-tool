@@ -8,6 +8,7 @@ export interface ConditionInput {
 }
 export interface ObservedSession {
   id?: string
+  inheritedEventCount?: number
   header?: { delegationDepth?: number }
   surface?: { replaceGeneration?: number }
   snapshotEvents?(): readonly ObservedEvent[]

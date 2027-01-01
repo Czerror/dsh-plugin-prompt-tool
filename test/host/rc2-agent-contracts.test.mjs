@@ -21,6 +21,13 @@ import { installOfficialToolLimitOwners } from '../../src/engine/official-tool-l
 import { SESSION_ACTIVITIES_SERVICE, MEMORY_MAINTENANCE_SERVICE, toolServiceName } from '../../src/engine/service-names.ts'
 import { installSessionActivities } from '../../src/runtime/session-activities.ts'
 
+function assertNotice(source, location) {
+  assert.equal(source.kind, 'prompt-tool')
+  assert.equal(source.form, 'notice')
+  const keys = ['moduleId', 'ruleId', 'actionId', 'sessionId', 'plugin', 'dedupeKey']
+  assert.deepEqual(Object.fromEntries(keys.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]])), location)
+}
+
 const require = createRequire(import.meta.url)
 const peerRequire = createRequire(require.resolve('@deepseek-ai/dsh-agent-loop'))
 const peer = name => import(pathToFileURL(peerRequire.resolve(name)).href)
@@ -449,9 +456,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const contextSelf = await self()
   assert.match(contextSelf, /Keep answers concise/)
   assert.match(contextSelf, /FIXED CONTEXT/)
-  const changeSource = { ruleId: 'self-changes', actionId: 'self-changes', includeLearning: true }
+  const changeSource = { ruleId: 'self-changes', includeLearning: true }
   const changeRule = (id, text, params) => ({ id, then: [{
-    id: changeSource.actionId, kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'memory-context-changes', text, params, dedupe: 'none', mergeMode: 'separate' },
+    id: 'shared-inject', kind: 'inject-text', config: { layer: 'pre-step', strategy: 'placeholder', fill: 'memory-context-changes', text, params, dedupe: 'none', mergeMode: 'separate' },
   }] })
   const selfRules = (text = '', options = {}) => [{ moduleId: 'alice', rules: compileRules([
     changeRule(changeSource.ruleId, text, { includeLearning: true }),
@@ -461,7 +468,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const deliveryRetrieval = root.get(toolServiceName('retrieval'))
   const retrievalStatus = deliveryRetrieval.status.bind(deliveryRetrieval)
   t.after(() => { deliveryRetrieval.status = retrievalStatus })
-  const isDeliverySource = source => source?.kind?.startsWith('plugin:') && source.moduleId === 'alice' && source.actionId === 'self-changes' && source.ruleId === 'self-changes'
+  const isDeliverySource = source => source?.kind === 'prompt-tool' && source.moduleId === 'alice' && source.ruleId === changeSource.ruleId
   const deliveryEvents = () => fresh.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && isDeliverySource(event.data.source))
   const { MEMORY_CONTEXT_SERVICE } = await import('../../src/engine/service-names.ts')
   const deliveryService = root.get(MEMORY_CONTEXT_SERVICE)
@@ -480,7 +487,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     await fresh.agent.whenIdle()
     assert.equal(deliveryEvents().length, 1, '相同上下文不新增来源消息')
     const delivered = deliveryEvents()[0].data
-    assert.equal(delivered.source.sessionId, fresh.agent.session.id)
+    assertNotice(delivered.source, { moduleId: 'alice', ruleId: changeSource.ruleId })
     assert.equal('sessionId' in delivered.source.memoryDelivery, false)
     assert.equal(delivered.content[0].text.includes(fresh.agent.session.id), false)
     assert.match(delivered.content[0].text, /Keep answers concise/, '确认的核心偏好进入真实接纳消息')
@@ -545,8 +552,9 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     assert.deepEqual(received?.content, delivered.content, '每次差量实际模型请求与接纳正文一致')
   }
   const independent = fresh.agent.session.snapshotEvents().filter(event => event.type === 'user/message'
-    && event.data.source.ruleId === 'second-rule' && event.data.source.actionId === changeSource.actionId)
+    && event.data.source.kind === 'prompt-tool' && event.data.source.moduleId === 'alice' && event.data.source.ruleId === 'second-rule')
   assert.equal(independent.length, 1, '同模块不同规则的同名动作独立去重')
+  assertNotice(independent[0].data.source, { moduleId: 'alice', ruleId: 'second-rule' })
   assert.match(independent[0].data.content[0].text, /INDEPENDENT CONTEXT/)
   assert.doesNotMatch(independent[0].data.content[0].text, /Keep answers concise/, '默认不注入学习')
   const [originalUpdate, middleUpdate] = deliveryEvents().slice(startUpdates)
@@ -701,6 +709,7 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   const reminders = () => receiver.agent.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.memoryReminder)
   await receive('inspect open tasks')
   assert.equal(reminders().length, 1)
+  assertNotice(reminders()[0].data.source, { moduleId: 'alice', ruleId: 'pending-rule' })
   await receive('same pending items')
   assert.equal(reminders().length, 1, '未结集合不变时不重复提醒')
   mkdirSync(join(home, 'other-project'))
@@ -1139,16 +1148,18 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
     .filter(row => row.rootMessageId === recordTurn.id && row.pending).map(row => row.entryId)
   assert.equal(ids.length, 5)
   const requests = primaryRequests.slice(start)
-  const notices = messages => messages.filter(row => row.source?.kind === 'plugin:memory-ledger-receipt')
+  const notices = messages => messages.filter(row => row.source?.kind === 'prompt-tool' && row.source.memoryLedgerReceipt === true)
   assert.deepEqual(requests.map(messages => notices(messages).length), [0, 0, 2, 2])
   const receipts = notices(requests.at(-1))
-  assert.deepEqual(receipts.map(row => row.source.moduleId), ['alice', 'bob'])
+  assertNotice(receipts[0].source, { moduleId: 'alice' })
+  assertNotice(receipts[1].source, { moduleId: 'bob' })
   const secondIds = owner.records(secondDir).map(row => row.entryId)
   assert.equal(secondIds.length, 4)
   assert.equal(receipts[1].content[0].text, secondIds.slice(0, 2).map(id => 'bob / ' + id).join('\n'))
   mounted.pop()
   const notice = notices(requests[2])[0]
-  assert.equal(requests[2].at(-3).source.kind, 'plugin:memory-ledger')
+  assertNotice(requests[2].at(-3).source, { ruleId: 'memory-ledger' })
+  assert.equal(requests[2].at(-3).content[0].text, '普通账本提示')
   assert.deepEqual(requests[2].slice(-2), receipts)
   assert.equal(notice.content[0].text, `alice / ${ids[1]}\nalice / ${ids[2]}`, '回执只列出待整理引用')
   assert.deepEqual(ids.map(id => notice.content.some(block => block.text?.includes(id))), [false, true, true, false, false])
@@ -1669,9 +1680,10 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   const [remote] = ends
   assert.equal(remote.local, false)
   assert.equal(remote.parentSessionId, child.id)
-  const messages = agent => agent.inbox.nextStep.filter(message => message.source?.kind.startsWith('plugin:'))
-    .map(message => message.content[0].text)
+  const notices = agent => agent.inbox.nextStep.filter(message => message.source?.kind === 'prompt-tool')
+  const messages = agent => notices(agent).map(message => message.content[0].text)
   assert.deepEqual(messages(parent), ['external'])
+  assertNotice(notices(parent)[0].source, { moduleId: 'notifications', ruleId: remoteRule.id })
   assert.deepEqual(messages(child), [])
   const carrier = scopeTarget(root.subagents, parent)
   const stale = { ...remote, runId: 'stale' }
@@ -1697,6 +1709,7 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   publish(4, [local, { ...remoteRule, then: [{ ...external, config: { ...external.config, text: 'changed' } }] }])
   root.emit(carrier, 'subagent/end', replaced)
   assert.deepEqual(messages(parent), ['external', 'local'])
+  assertNotice(notices(parent)[1].source, { moduleId: 'notifications', ruleId: local.id })
   assert.equal(child.session.snapshotEvents().findLast(event => event.type === 'turn/end').data.reason.kind, 'aborted')
   await toolOwner.dispose()
   assert.equal(delegationLimitsStatus(parent, accepted, 'maxDepth').available, false)

@@ -77,7 +77,7 @@ export async function prepareDefinition(
     if (spec.capabilities?.some(row => row.use === 'plugin.rules' && row.audience)
       && declaredRules.some(rule => rule.executionScope === 'process')) throw new TypeError('进程级规则不能限定 Agent 受众')
     const plan = compileRulePlan(definitions, {
-      moduleId, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
+      moduleId, moduleName: spec.name, ruleRevisions: spec.ruleRevisions, configOrder: readConfigOrder(spec.configOrder),
       variables: spec.variables, variablesEnabled: spec.variablesEnabled,
       contextActivationRecursive: spec.contextActivationRecursive,
       promptConfigOptions: rulePromptConfigOptions(moduleDir, dependOn),

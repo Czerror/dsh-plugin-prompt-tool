@@ -77,7 +77,7 @@ export interface PromptMessage {
   id?: string
   role?: string
   content?: readonly unknown[]
-  source?: { kind?: string; plugin?: string; requestedRole?: string; memoryReminder?: unknown }
+  source?: { kind?: string; plugin?: string; form?: string; summary?: string; memoryReminder?: unknown; memoryDelivery?: unknown }
 }
 
 export interface PromptDecision { kind: string; messages?: PromptMessage[] }
@@ -114,19 +114,19 @@ export interface PromptConfig extends Record<string, unknown> {
   promotion: string
   audience?: string | null
   modelScope: string
-  sourceKind: string
+  sourceKind?: string
   form: string
   summary: string
-  identity: { field: 'plugin'; value: string }
+  identity?: { field: 'plugin'; value: string }
   text?: string
   texts: string[]
   mergeMode: string
   variables: Record<string, string>
-  templatePatch?: PromptMessage
   params: PromptParams
   rule?: CompiledRule
   ruleId?: string
   ruleActionId?: string
+  deliveryActionId?: string
   ruleActionIndex?: number
   linkedDelivery?: boolean
   sourceModuleId?: string

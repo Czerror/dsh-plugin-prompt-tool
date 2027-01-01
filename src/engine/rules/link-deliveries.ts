@@ -1,7 +1,9 @@
 import type { RulePlan, CompiledRule } from '../compile/rule-definition.ts'
 import type { PromptConfig } from '../compile/prompt-config.ts'
 import type { RuleAudience } from '../audience.ts'
-import { identityOf, textRegistrationName } from '../delivery.ts'
+import { textRegistrationName } from '../delivery.ts'
+import { isEventInjection } from '../../shared/rules.ts'
+import { hasPreStepFilter } from '../actions/pre-step-filter.ts'
 import { AUDIENCE_ALL, audienceOf, intersectAudiences } from '../audience.ts'
 import { record } from '../registry/definitions.ts'
 import { matchesAudience } from '../shared.ts'
@@ -16,7 +18,38 @@ function referencedActions(node: unknown, out = new Set<string>()) {
   return out
 }
 
+// 合并组使用声明中的首个动作定位，避免条件变化时去重身份随首个命中项变化。
+function assignDeliveryIds(rule: CompiledRule) {
+  const merged = new Map<string, string>()
+  const deliveries = new Map<{ deliveryActionId?: string }, string>()
+  for (const action of rule.actions) {
+    const config = action.compiledConfig
+    if (!config) {
+      if (action.kind === 'pre-step-filter' && !hasPreStepFilter(action)) continue
+      if (action.waterfallPosition === 'default' && action.execution.stages.includes('pre-step')) merged.clear()
+      if (isEventInjection(action.kind) || ((action.kind === 'append-context' || action.kind === 'inbox-prepend') && action.text)
+        || (action.kind === 'pre-step-filter' && action.instructionHint)) deliveries.set(action, action.id)
+      continue
+    }
+    if (config.strategy === 'static' && !config.texts.length) continue
+    if (config.layer === 'pre-step') {
+      if (config.mergeMode === 'merged' && config.fill !== 'memory-context-changes') {
+        if (!merged.has(config.position)) merged.set(config.position, action.id)
+        deliveries.set(config, merged.get(config.position)!)
+        continue
+      }
+      merged.delete(config.position)
+    } else if (config.layer !== 'turn-stop' && config.layer !== 'subagent-start'
+      && !(config.layer === 'subagent-end' && (config.params.action === 'inject-main' || config.params.action === 'inject-main-external'))) continue
+    deliveries.set(config, action.id)
+  }
+  if (new Set(deliveries.values()).size > 1) {
+    for (const [delivery, id] of deliveries) delivery.deliveryActionId = id
+  }
+}
+
 export function validateActionLinks(rule: CompiledRule) {
+  assignDeliveryIds(rule)
   if (!rule.conditionPlan.dependencies.includes('resolveAction') && !rule.actions.some(action => action.compiledConfig?.fill === 'tool-catalog')) return
   const actions = new Map(rule.actions.map(action => [action.id, action]))
   const edges = new Map<string, Set<string>>()
@@ -31,7 +64,7 @@ export function validateActionLinks(rule: CompiledRule) {
     }
     const refs = referencedActions(action.conditions, referencedActions(rule.conditionTrees.when))
     edges.set(action.id, refs)
-    if (refs.size && action.compiledConfig) action.compiledConfig.linkedDelivery = true
+    if (refs.size && (content?.dedupe === 'session' || content?.layer === 'runtime-context')) content.linkedDelivery = true
     for (const id of refs) {
       const target = actions.get(id)
       if (target === undefined) throw new TypeError(`rule ${rule.id}: unknown after action ${id}`)
@@ -39,13 +72,6 @@ export function validateActionLinks(rule: CompiledRule) {
       const config = target.compiledConfig
       if (target.kind !== 'inject-text' || !config || !['pre-step', 'runtime-context', 'turn-stop'].includes(config.layer)
         || config.mergeMode === 'merged') throw new TypeError(`rule ${rule.id}: after action ${id} requires an independently delivered message or runtime-context`)
-      for (const other of rule.actions) {
-        if (other === target || other.compiledConfig === undefined) continue
-        const conflict = config.layer === 'runtime-context'
-          ? other.compiledConfig.layer === config.layer && textRegistrationName(config, 'contextName') === textRegistrationName(other.compiledConfig, 'contextName')
-          : identityOf(config) === identityOf(other.compiledConfig)
-        if (conflict) throw new TypeError(`rule ${rule.id}: after action ${id} has an ambiguous delivery identity`)
-      }
       config.linkedDelivery = true
     }
   }
