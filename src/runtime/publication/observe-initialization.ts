@@ -1,4 +1,5 @@
 import type { Context, Fiber } from '@deepseek-ai/cordis'
+import { settleOptionalFiber } from '../../internal/settle-optional-fiber.ts'
 
 interface InitializationOwner {
   ready(): void
@@ -20,7 +21,7 @@ export function createModuleInitialization(ctx: Context) {
     if (!group.active || group.failed) return
     pruneDisposed(group)
     const task = Promise.resolve().then(async () => {
-      await Promise.all([...group.fibers.values()].filter(fiber => !fiber.isDisposed).map(fiber => fiber.await()))
+      await Promise.all([...group.fibers.values()].filter(fiber => !fiber.isDisposed).map(settleOptionalFiber))
       if (!group.active || group.failed) return
       pruneDisposed(group)
       if ([...group.fibers.values()].every(fiber => fiber.isReady)) group.owner.ready()

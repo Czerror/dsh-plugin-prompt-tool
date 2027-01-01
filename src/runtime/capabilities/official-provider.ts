@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Component, Context, Fiber } from '@deepseek-ai/cordis'
 import { scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-tools'
 import { resolveHostPackage } from '../../engine/host-package.ts'
 import { toolScopeReady, toolScopeSnapshot } from '../../engine/tool-scope.ts'
+import { failureReason } from '../../shared/values.ts'
 import type { CapabilityDeclaration, CapabilityDefinition, CapabilityMode } from '../../shared/capabilities/catalog.ts'
 import type { CapabilityMount, CapabilityState, PreparedCapability } from './prepare-providers.ts'
 
@@ -109,7 +110,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
 
   const file = resolveOfficial(pkg)
   if (!file) return observeOnly()
-  const driver = await import(pathToFileURL(file).href) as Plugin & { inject: string[]; apply: unknown }
+  const driver = await import(pathToFileURL(file).href) as Component & { inject: string[]; apply: unknown }
   const required = [...driver.inject]
   const missing = required.filter(name => ctx.get(name) === undefined)
   if (missing.length && needed()) report('waiting', '等待宿主提供 ' + missing.join('、'))
@@ -160,7 +161,8 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
       if (mode === 'inherit') return report('waiting', '当前预设尚未提供所需能力')
       installing = true
       try {
-        const owner = await scope.use(driver, sharingDiscovery ? { ...config, modelDiscovery: false } : config)
+        const owner = scope.use(driver, sharingDiscovery ? { ...config, modelDiscovery: false } : config)
+        await owner
         if (signal.aborted) return
         mounted = owner
         usingSharedDiscovery = sharingDiscovery
@@ -169,7 +171,7 @@ async function mountOfficial(ctx: Context, definition: CapabilityDefinition, nam
     }
     const refresh = () => {
       void install().catch(error => {
-        if (!signal.aborted) report('unavailable', String(error.message ?? error))
+        if (!signal.aborted) report('unavailable', failureReason(error))
       })
     }
     scope.on('tools/change', refresh, { global: true })

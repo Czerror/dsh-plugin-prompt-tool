@@ -37,8 +37,12 @@ async function harness(t, native = true) {
   const key = {}
   const { ctx } = createScope(root, key)
   const states = []
-  const mount = driver => ctx.use({ inject: driver.services, apply: scope => driver.apply(scope, driver.config,
-    { agent: key, report: state => { states.push(state) } }) })
+  const mount = async driver => {
+    const fiber = ctx.use({ inject: driver.services, apply: scope => driver.apply(scope, driver.config,
+      { agent: key, report: state => { states.push(state) } }) })
+    await fiber
+    return { dispose: fiber.dispose }
+  }
   return { root, ctx, key, states, mount }
 }
 
@@ -217,7 +221,8 @@ test('官方工具在缺失的作用域补齐，释放后还原，继承时保�
   await owner.dispose()
   assert.equal(root.tools.get('todo_write', key), undefined)
   const preset = await peer('tool-todo')
-  const global = await root.use(preset, { allowParallelInProgress: true })
+  const global = root.use(preset, { allowParallelInProgress: true })
+  await global
   const inherited = root.tools.get('todo_write')
   assert.ok(inherited)
   const reused = await mount(todo)
@@ -391,10 +396,12 @@ test('官方委派工具跟随真实提供者，选模和发现分别生效，�
   const owner = await mount(driver)
   assert.equal(states.at(-1), 'waiting')
   assert.equal(root.tools.get('list_subagent_models', key), undefined)
-  const service = await root.use((await peer('subagent')).default)
+  const service = root.use((await peer('subagent')).default)
+  await service
   await t.waitFor(() => assert.ok(root.tools.get('list_subagent_models', key)))
   assert.equal(root.tools.get('subagent', key), undefined)
-  const provider = await root.use(Spawn, { providerName: 'spawn' })
+  const provider = root.use(Spawn, { providerName: 'spawn' })
+  await provider
   assert.equal(states.at(-1), 'mounted')
   const tool = root.tools.get('subagent', key)
   assert.equal(tool.parameters.properties.model.type, 'string')
@@ -421,7 +428,8 @@ test('呈现模式复用 Native，显式切换 PTC 后撤回，并可重选 Nati
   assert.deepEqual(root.tools.getAll(key), [])
   const ptc = await mount('ptc')
   assert.equal(states.at(-1), 'waiting')
-  const runtime = await root.use(NodePtcRuntime)
+  const runtime = root.use(NodePtcRuntime)
+  await runtime
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   assert.ok(root.tools.get('run_code', key))
   await runtime.dispose()
@@ -447,7 +455,8 @@ test('工具根晚到时补挂，根卸载期间暂停，重选后不重复注�
   const [driver] = await prepare({ use: 'official.todo' })
   await mount(driver)
   assert.equal(states.at(-1), 'waiting')
-  const owner = await root.use(Native)
+  const owner = root.use(Native)
+  await owner
   await t.waitFor(() => assert.equal(states.at(-1), 'mounted'))
   const tool = root.tools.get('todo_write', key)
   assert.ok(tool)
@@ -463,9 +472,10 @@ test('委派工具共用预设提供的模型发现，原提供者卸载后接�
   const { root, key, states, mount } = await harness(t)
   for (const name of ['fs-local', 'working-directory', 'subagent']) await root.use((await peer(name)).default)
   await root.use(Spawn, { providerName: 'spawn' })
-  const preset = await root.use(await peer('tool-subagent'), {
+  const preset = root.use(await peer('tool-subagent'), {
     provider: 'spawn', toolName: 'preset_delegate', modelDiscovery: true,
   })
+  await preset
   const discovery = () => root.tools.get('list_subagent_models', key)
   const original = discovery()
   assert.ok(original)

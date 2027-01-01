@@ -4,6 +4,7 @@ import type { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import type { Action } from './actions/shared.ts'
 import type { ProcessAction } from './host-control-process.ts'
 import { importHostPackage } from './host-package.ts'
+import { settleOptionalFiber } from '../internal/settle-optional-fiber.ts'
 
 type ConfineArgs = Parameters<SandboxProvider['confine']>
 type Confine = (...args: ConfineArgs) => ConfinedArgv | Promise<ConfinedArgv>
@@ -62,7 +63,7 @@ export function createCommandConfine() {
           }
         }
       })
-      await dependency
+      await settleOptionalFiber(dependency)
       return () => dependency.dispose()
     },
   }

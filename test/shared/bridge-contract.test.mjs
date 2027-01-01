@@ -587,7 +587,8 @@ async function startActivityWeb(t, clientHooks) {
   const mountBridge = () => host.use({ apply(ctx) {
     registerSettingsBridge(ctx, { ...idlePublication, clientHooks, models: () => ({ available: true, providers: [] }) })
   } })
-  const bridge = await mountBridge()
+  const bridge = mountBridge()
+  await bridge
   return { host, bridge, mountBridge, mount, service: () => service, baseUrl, stream, stop, requests }
 }
 
@@ -914,9 +915,10 @@ test('集成：会话面板按需接收活动并通过官方 WebServer 停止对
   })
   const running = { id: 'task-1', status: 'running', text: 'Running task', stoppable: true }
   runner.set('session-1', [running, { id: 'task-2', status: 'waiting', text: 'Waiting task' }])
-  const owner = await web.host.use({ apply(ctx) {
+  const owner = web.host.use({ apply(ctx) {
     ctx.effect(() => web.service().registerProducer(runner.producer))
   } })
+  await owner
   const hub = await mountActivityClient(t, web.baseUrl)
   assert.equal(web.requests.streams, 0)
 
@@ -977,7 +979,8 @@ test('集成：会话面板按需接收活动并通过官方 WebServer 停止对
 test('集成：会话面板重连后采用新服务的同修订号快照', async t => {
   const web = await startActivityWeb(t)
   const activity = { id: 'task-1', status: 'running', text: 'Before reload' }
-  const previous = await web.mount([activity])
+  const previous = web.mount([activity])
+  await previous
   const hub = await mountActivityClient(t, web.baseUrl)
   const release = hub.hold('session-1')
   t.after(() => { release(); hub.dispose() })

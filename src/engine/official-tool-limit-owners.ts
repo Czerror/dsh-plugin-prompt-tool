@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import type { Context, Plugin } from '@deepseek-ai/cordis'
+import type { Component, Context } from '@deepseek-ai/cordis'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { resolveHostPackage } from './host-package.ts'
 import { resultTextOwners } from './result-text-owners.ts'
@@ -11,7 +11,7 @@ import { currentOfficialDepth, rememberToolLimitProjection, type LimitOwner } fr
 export { officialToolLimitOwner, rememberToolLimitProjection, withOfficialDepth, type LimitContext, type ReadOwner } from '../internal/tool-limit-ownership.ts'
 
 interface ToolSource { limit?: LimitOwner['kind']; tool?: string; results?: string[] }
-interface OfficialTool { apply: Plugin.Runtime['callback'] }
+interface OfficialTool { apply: Component.Runtime['callback'] }
 const requireHost = createRequire(import.meta.url)
 const sources = new Map<string, ToolSource>([
   ['tool-ask-user', { limit: 'askTimeout', tool: 'ask_user_question' }],
@@ -28,7 +28,7 @@ function loadOfficialTool(name: string): OfficialTool | undefined {
 }
 
 export function installOfficialToolLimitOwners(ctx: Context) {
-  const classified = new WeakMap<Plugin.Runtime, (ToolSource & OfficialTool & { pkg: string }) | undefined>()
+  const classified = new WeakMap<Component.Runtime, (ToolSource & OfficialTool & { pkg: string }) | undefined>()
   let active = true
   const off = ctx.on('internal/get', (caller, name, _error, next) => {
     if (!active || (name !== 'tools' && name !== 'subagents')) return next()
