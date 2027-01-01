@@ -1385,13 +1385,14 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal((await call('unload-pending')).isError, false)
   const { createMemoryAssisted } = await import('../../src/runtime/memory-assisted.ts')
   let organizer, stateAtCleanup
-  const plugin = await root.use({ inject: ['agents', 'llm'], apply(ctx) {
+  const plugin = root.use({ inject: ['agents', 'llm'], apply(ctx) {
     organizer = createMemoryAssisted(ctx, () => owner, () => dir)
     ctx.effect(() => () => {
       stateAtCleanup = organizer.status('alice', agent).budget.attempts.at(-1).state
       organizer.dispose()
     })
   } })
+  await plugin
   heldAuxiliary = true
   try {
     await organizer.request('alice', agent)
@@ -1589,7 +1590,8 @@ test('保留宿主委派上限与真实 Agent 血缘、取消与释放', { timeo
   await root.use(Spawn, { providerName: 'spawn' })
   const disposeOfficialToolOwners = installOfficialToolLimitOwners(root)
   t.after(disposeOfficialToolOwners)
-  const toolOwner = await root.use(Tool, { provider: 'spawn', maxDepth: 1 })
+  const toolOwner = root.use(Tool, { provider: 'spawn', maxDepth: 1 })
+  await toolOwner
   root.llm.registerAdapter(['memory'], new HeldModel())
   root.on('subagent/start', info => {
     starts.push(info)

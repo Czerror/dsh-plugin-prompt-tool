@@ -133,9 +133,8 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       },
     })
     try {
-      await fiber
       await initialization.settled([fiber])
-      if (current.failed !== undefined) throw current.failed
+      if ('failed' in current) throw current.failed
     } catch (error) {
       await release(key, current)
       const sourceModuleIds = owners.map(item => item.moduleId)
@@ -147,7 +146,7 @@ export function createAgentRegistrations(options: RegistrationOptions) {
     refreshVisibility,
     async replace(desired: ReadonlyMap<string, Registration>) {
       const delta = registrationChanges(active, desired, (current, next) =>
-        current.failed === undefined && sameProvider(current.capability, next.capability))
+        !('failed' in current) && sameProvider(current.capability, next.capability))
       for (const [key, slot] of [...delta.removed].reverse()) await release(key, slot)
       for (const [key, slot] of delta.retained) slot.owners = desired.get(key)!.owners
       for (const [key, request] of delta.additions) {
@@ -160,8 +159,9 @@ export function createAgentRegistrations(options: RegistrationOptions) {
       if (refresh) refreshVisibility()
       for (const slot of active.values()) {
         if (!slot.owners.includes(source)) continue
-        if (!slot.ready && slot.failed === undefined && slot.capability.use === 'plugin.skill-search' && !scope.get('skills')) continue
-        if (!slot.ready || slot.failed !== undefined || !['mounted', 'inherited', 'disabled'].includes(slot.state)) return false
+        if ('failed' in slot) return false
+        if (!slot.ready && slot.capability.use === 'plugin.skill-search' && !scope.get('skills')) continue
+        if (!slot.ready || !['mounted', 'inherited', 'disabled'].includes(slot.state)) return false
       }
       return true
     },

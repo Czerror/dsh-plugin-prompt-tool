@@ -328,7 +328,8 @@ test('规则工具边界：晚到服务挂载，刷新失败报告已保存，�
     if (failures) throw new Error('refresh failed')
   } })
   assert.equal(f.root.tools.get('read_rules', f.agent), undefined)
-  const provider = await f.install()
+  const provider = f.install()
+  await provider
   await tick()
   const before = await f.success('read_rules', { moduleId: 'lifecycle' })
   const changed = { ...original, name: 'COMMITTED' }

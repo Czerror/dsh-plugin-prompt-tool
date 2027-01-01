@@ -1,13 +1,14 @@
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Component, Context, Fiber } from '@deepseek-ai/cordis'
 import SystemPrompt, { PERSONA_PREFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
 import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { PersonaCapture } from '../persona-registration.ts'
+import { settleOptionalFiber } from '../../internal/settle-optional-fiber.ts'
 
 export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefined, warn: (error: unknown) => void) {
-  let personaPlugin: Plugin | undefined
+  let personaPlugin: Component | undefined
   const observation = ctx.inject(['loader'], async scope => {
-    const loader = scope.get('loader') as { import(name: string): unknown | Promise<unknown>; unwrapExports(value: unknown): Plugin }
+    const loader = scope.get('loader') as { import(name: string): unknown | Promise<unknown>; unwrapExports(value: unknown): Component }
     let active = true
     scope.effect(() => () => { active = false; personaPlugin = undefined })
     try {
@@ -50,5 +51,5 @@ export function inheritedPersona(ctx: Context, capture: PersonaCapture | undefin
     }
     return undefined
   }
-  return { initialize: () => observation.await(), dispose: () => observation.dispose(), section: inheritedSection }
+  return { initialize: () => settleOptionalFiber(observation), dispose: () => observation.dispose(), section: inheritedSection }
 }

@@ -8,6 +8,7 @@ import { includeNativeProgram, installRegistryRoots, mountProgramRoot, programEn
 import { hasToolStepAssembly } from './tool-step-assembly.ts'
 import { programRootFor } from './tool-scope.ts'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { settleOptionalFiber } from '../internal/settle-optional-fiber.ts'
 
 export const name = 'present-as'
 
@@ -92,7 +93,7 @@ export async function apply(ctx: Context, config: unknown, { agent, report }: { 
     ctx.logger?.warn?.('present-as: 正在等待 ptcRuntime，当前 Agent 在此期间沿用已有的工具根')
   }
   const { PtcToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-ptc')
-  await ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], runtimeCtx => {
+  const runtime = ctx.inject(['tools', 'systemPrompt', 'ptcRuntime'], runtimeCtx => {
     let native: ReturnType<typeof includeNativeProgram> | undefined
     observeRoots(runtimeCtx, () => {
       const current = rootEntry(runtimeCtx, scope)
@@ -115,4 +116,5 @@ export async function apply(ctx: Context, config: unknown, { agent, report }: { 
       if (!ctx.fiber.isDisposed) report?.('waiting', '等待宿主恢复 ptcRuntime 或显式重选 Native')
     })
   })
+  await settleOptionalFiber(runtime)
 }
