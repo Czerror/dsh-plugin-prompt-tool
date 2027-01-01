@@ -143,13 +143,14 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
   }
   const retrieval = createSourceRetrievalProvider(host, (id, signal) => loadKnowledgeSession(ctx, id, signal), knowledge,
     agent => sessionActivityOf(agent.session)?.latestUserSeq)
-  const dispatchTasks = async (id: string, agent: Agent, signal: AbortSignal, messageId?: string) => {
-    for (const task of auxiliaryDispatches(agent, id, messageId ? 'turn-end' : 'interval')) {
+  const dispatchTasks = async (agent: Agent, modules: readonly string[], signal: AbortSignal, messageId?: string) => {
+    for (const task of auxiliaryDispatches(agent, modules, messageId ? 'turn-end' : 'interval')) {
       if (signal.aborted) return
+      const id = task.moduleId
       try {
         if ('inputVariable' in task) {
-          await assisted.requestTask(id, agent, task, signal)
-        } else if (messageId && !task.signal.aborted) {
+          await assisted.requestTask(agent, task, signal)
+        } else if (messageId && !task.signal.aborted && task.matches()) {
           const dir = source(id, agent)
           if (!knowledge?.()?.continuityEnabled(dir) || !readModuleFacts(dir).effectiveModules?.includes('module-data')) continue
           await assisted.request(id, agent, {
@@ -162,7 +163,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
     }
   }
   const maintenance = createMemoryMaintenanceProvider(ctx, {
-    onInterval: (agent, id, signal) => dispatchTasks(id, agent, signal),
+    onInterval: (agent, id, signal) => dispatchTasks(agent, [id], signal),
     refreshRetrieval: async (agent, id, signal) => retrieval.status(agent, id).state === 'disabled'
       ? { state: 'disabled' } : retrieval.refresh(agent, id, signal),
   })
@@ -353,7 +354,7 @@ export function installMemoryRuntime(ctx: Context, host: ModuleToolHost, moduleI
       if (!agent) return
       const idleTurn = assisted.untilNextInput(agent)
       if (!idleTurn) return
-      for (const id of moduleIds(agent.id)) void dispatchTasks(id, agent, idleTurn, turn.messageId).catch(error => {
+      void dispatchTasks(agent, moduleIds(agent.id), idleTurn, turn.messageId).catch(error => {
         if (!idleTurn.aborted) ctx.logger?.warn?.('辅助任务失败：' + String(error))
       })
     }

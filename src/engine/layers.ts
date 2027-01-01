@@ -227,7 +227,9 @@ function textLayerGroups(configs: PromptConfig[]) {
   for (const config of sorted) {
     const previous = groups.at(-1)
     const base = previous?.[0]
+    // 记忆投递按快照中完整段落的摘要确认。
     if (config.mergeMode === 'merged' && base?.mergeMode === 'merged'
+      && config.fill !== 'memory-context' && base.fill !== 'memory-context'
       && sameTextTarget(config, base)
       && conditionalText(config) === conditionalText(base)
       && (config.layer !== 'runtime-context' || conditionalText(config) || !needsResolver(config) && !needsResolver(base))
@@ -347,7 +349,7 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
         name: entryName,
         order: base.order,
         text: section ? marker : (context: AssembleContext) => holderOf!(context).text,
-        ...group.some(config => config.fill === 'memory-context') ? { interpolate: false } : {},
+        ...base.fill === 'memory-context' ? { interpolate: false } : {},
       }), `${name}: conditional ${entryName}`)
     } catch (error) { throw sourceError === undefined ? error : sourceError(error, base.moduleId) }
     bindings.push({ group, name: entryName, collection: section ? 'sections' : 'contexts', holderOf })

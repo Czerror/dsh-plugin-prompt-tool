@@ -429,6 +429,12 @@ function createRetrievalOperation(scopeOf: () => RetrievalScope, loadSession: Lo
         const nextReference = end < content.length ? { ...reference, start: end, revision: record.version } : undefined
         return { reference, content: content.slice(start, end), totalChars: content.length, ...(nextReference ? { nextReference } : {}) }
       }
+      // 已投递的摘要引用还包含固定范围和由来源 ID 派生的文件名。
+      if (reference.kind === 'knowledge' && 'scope' in reference && 'path' in reference) {
+        const { scope: legacyScope, path, ...current } = reference
+        if (legacyScope !== 'general' || path !== `publication-${current.sourceId}.md`) throw new Error('摘要引用已失效，请重新搜索')
+        reference = current
+      }
       if (Object.keys(reference).some(key => !['kind', 'moduleId', 'path', 'revision', 'start', 'end', 'sessionId', 'seqs', 'root', 'sourceId'].includes(key))) throw new Error('检索引用含未知字段')
       if (reference.kind === 'knowledge') {
         const content = knowledgeContent(scope, reference)

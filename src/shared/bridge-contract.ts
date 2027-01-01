@@ -299,7 +299,6 @@ export interface EngineMeta {
   builtinTemplates?: Array<{ id: string; name: string }>
   layers: string[]
   strategies: string[]
-  slotKinds: string[]
   positions: string[]
   dedupes: string[]
   promotions: string[]

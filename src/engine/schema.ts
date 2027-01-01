@@ -131,7 +131,6 @@ export function getEngineMeta() {
     layers: [...KNOWN_LAYERS].sort(),
     injectionLayers: [...INJECTION_LAYERS],
     strategies: [...KNOWN_STRATEGIES].sort(),
-    slotKinds: [...KNOWN_SLOT_KINDS].sort(),
     positions: [...KNOWN_POSITIONS].sort(),
     dedupes: [...KNOWN_DEDUPES].sort(),
     promotions: [...KNOWN_PROMOTIONS].sort(),
@@ -225,7 +224,6 @@ export const CONFIG_FIELDS: ConfigField[] = [
 
 export const INJECTION_DEFAULTS = Object.freeze({
   strategy: 'static',
-  configKind: 'ordered',
   ...Object.fromEntries(CONFIG_FIELDS.filter(rule => rule.field === 'mergeMode' || rule.field === 'position')
     .map(rule => [rule.field, rule.default])) as Pick<PromptConfig, 'mergeMode' | 'position'>,
 })
@@ -340,7 +338,7 @@ function normalizePromptConfigs(specs: readonly unknown[] | undefined, options: 
         throw new TypeError(`${name}: ${label} unknown strategy ${JSON.stringify(strategy)}`)
       }
     }
-    const configKind = spec.configKind ?? INJECTION_DEFAULTS.configKind
+    const configKind = spec.configKind ?? 'ordered'
     if (typeof configKind !== 'string' || !KNOWN_SLOT_KINDS.has(configKind)) {
       throw new TypeError(`${name}: ${label} unknown configKind ${JSON.stringify(configKind)}`)
     }

@@ -13,7 +13,6 @@ import { readModuleFacts } from '../host/module-params.ts'
 import { revisionOf } from '../host/module-write.ts'
 import { readLedgerIndex } from '../host/memory-ledger.ts'
 import { identity as moduleIdentity } from '../host/memory-root.ts'
-import { latestHumanInput } from '../host/memory-writing.ts'
 import type { SessionActivityStatus } from '../shared/session-activities.ts'
 import { auxiliaryPrompt, MEMORY_ORGANIZE_TASK, type CustomDispatch } from '../engine/auxiliary-dispatch.ts'
 import { maintenanceConfig } from './memory-maintenance.ts'
@@ -127,7 +126,7 @@ function activityItem(job: AssistedJob): SessionActivityProducerItem | undefined
 }
 
 export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowledgeOwner | undefined,
-  source: (id: string, agent: Agent) => string, readInput: (session: Agent['session']) => string | undefined = latestHumanInput) {
+  source: (id: string, agent: Agent) => string, readInput: (session: Agent['session']) => string | undefined) {
   const modelSlot = AuxiliaryModel.bindSlot(ctx, {
     // 宿主用槽 ID 保存用户指定的提供方、模型和推理等级。
     id: 'module-auxiliary',
@@ -259,8 +258,8 @@ export function createMemoryAssisted(ctx: Context, knowledge: () => MemoryKnowle
       return { candidate, tokens: usageTokens(usage), failure }
     } finally { clearTimeout(timer) }
   }
-  const requestTask = async (id: string, agent: Agent, dispatch: CustomDispatch, boundary: AbortSignal): Promise<void> => {
-    const { task, inputVariable, outputVariable } = dispatch
+  const requestTask = async (agent: Agent, dispatch: CustomDispatch, boundary: AbortSignal): Promise<void> => {
+    const { moduleId: id, task, inputVariable, outputVariable } = dispatch
     if (!active || running.has(id) || dispatch.signal.aborted || boundary.aborted || ctx.fiber.signal.aborted) return
     const directory = source(id, agent)
     const snapshot = readModuleVariableMembers(directory)

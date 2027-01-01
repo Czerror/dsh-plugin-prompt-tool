@@ -7,13 +7,14 @@ import { compareEntries } from './execution/schedule.ts'
 export const MEMORY_ORGANIZE_TASK = 'memory-organize'
 
 interface Dispatch {
+  moduleId: string
   task: string
   signal: AbortSignal
   inputTarget?: number
+  matches(): boolean
 }
 
 export interface CustomDispatch extends Dispatch {
-  matches(): boolean
   inputVariable: string
   outputVariable: string
 }
@@ -39,14 +40,14 @@ function dispatchFrame(agent: Agent) {
   return frame
 }
 
-function* matchingActions(agent: Agent, moduleId: string, kind: 'auxiliary-dispatch' | 'auxiliary-prompt', select: (action: BoundEntry['action']) => boolean) {
+function* matchingActions(agent: Agent, kind: 'auxiliary-dispatch' | 'auxiliary-prompt', select: (entry: BoundEntry) => boolean) {
   const entries = dispatches.get(agent.session)
   if (!entries) return
   const frame = dispatchFrame(agent)
-  const candidates = [...entries].filter(([entry]) => entry.kind === kind && entry.moduleId === moduleId)
+  const candidates = [...entries].filter(([entry]) => entry.kind === kind)
   if (kind === 'auxiliary-dispatch') candidates.sort(([a], [b]) => compareEntries(a, b))
   for (const [entry, controller] of candidates) {
-    if (select(entry.action) && actionMatches(entry, frame)) yield { signal: controller.signal, entry }
+    if (select(entry) && actionMatches(entry, frame)) yield { signal: controller.signal, entry }
   }
 }
 
@@ -56,26 +57,26 @@ export function auxiliaryPromptText(text: unknown): string {
 }
 
 export function auxiliaryPrompt(agent: Agent, moduleId: string, task: string): { signal: AbortSignal; text: string } {
-  const [match, conflict] = matchingActions(agent, moduleId, 'auxiliary-prompt', action => action.task === task)
+  const [match, conflict] = matchingActions(agent, 'auxiliary-prompt', entry => entry.moduleId === moduleId && entry.action.task === task)
   if (!match) throw new Error('缺少生效的辅助模型提示词规则：' + task)
   if (conflict) throw new Error('多条辅助模型提示词规则同时生效：' + task)
   return { signal: match.signal, text: auxiliaryPromptText(match.entry.action.text) }
 }
 
-export function auxiliaryDispatches(agent: Agent, moduleId: string, trigger: 'turn-end' | 'interval') {
-  let organize = false
-  const matches = matchingActions(agent, moduleId, 'auxiliary-dispatch', action =>
-    (action.trigger ?? 'turn-end') === trigger && !(organize && action.task === MEMORY_ORGANIZE_TASK))
+export function auxiliaryDispatches(agent: Agent, moduleIds: readonly string[], trigger: 'turn-end' | 'interval') {
+  const mounted = new Set(moduleIds)
+  const organize = new Set<string>()
+  const matches = matchingActions(agent, 'auxiliary-dispatch', ({ action, moduleId }) =>
+    mounted.has(moduleId) && (action.trigger ?? 'turn-end') === trigger && !(action.task === MEMORY_ORGANIZE_TASK && organize.has(moduleId)))
   const tasks: (Dispatch | CustomDispatch)[] = []
   for (const { entry, signal } of matches) {
     const { task, inputVariable, outputVariable, assistedInputTarget: inputTarget } = entry.action
+    if (!task) continue
+    const dispatch = { moduleId: entry.moduleId, task, signal, inputTarget, matches: () => actionMatches(entry, dispatchFrame(agent)) }
     if (task === MEMORY_ORGANIZE_TASK) {
-      tasks.push({ task, signal, inputTarget })
-      organize = true
-    } else if (task && inputVariable && outputVariable) tasks.push({
-      task, signal, inputVariable, outputVariable, inputTarget,
-      matches: () => actionMatches(entry, dispatchFrame(agent)),
-    })
+      tasks.push(dispatch)
+      organize.add(entry.moduleId)
+    } else if (inputVariable && outputVariable) tasks.push({ ...dispatch, inputVariable, outputVariable })
   }
   return tasks
 }

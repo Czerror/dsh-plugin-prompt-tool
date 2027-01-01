@@ -659,6 +659,8 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   assert.equal(publicationHit.type, 'publication')
   const publicationDetail = await lookup({ action: 'detail', targetId: publicationHit.id })
   assert.equal((await lookup({ reference: publicationDetail.reference }, 'open_reference')).content, publication.text)
+  const legacyPublication = { ...publicationDetail.reference, path: 'publication-' + publicationDetail.reference.sourceId + '.md', scope: 'general' }
+  assert.deepEqual((await lookup({ reference: legacyPublication }, 'open_reference')).reference, publicationDetail.reference)
   await manage({ action: 'disable' })
   assert.ok((await self()).includes(adopted.text))
   assert.equal((await lookup({ action: 'recall', query: publication.text }, 'read_data', fresh.agent)).entries[0].id, publicationHit.id)
@@ -1404,9 +1406,10 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
   await send('unload assisted job')
   assert.equal((await call('unload-pending')).isError, false)
   const { createMemoryAssisted } = await import('../../src/runtime/memory-assisted.ts')
+  const { latestHumanInput } = await import('../../src/host/memory-writing.ts')
   let organizer, stateAtCleanup
   const plugin = root.use({ inject: ['agents', 'llm'], apply(ctx) {
-    organizer = createMemoryAssisted(ctx, () => owner, () => dir)
+    organizer = createMemoryAssisted(ctx, () => owner, () => dir, latestHumanInput)
     ctx.effect(() => () => {
       stateAtCleanup = organizer.status('alice', agent).budget.attempts.at(-1).state
       organizer.dispose()
@@ -1507,18 +1510,37 @@ test('自定义模块通过真实 Agent 记录、追溯、投递并整理跨会�
 
   const mixedStart = auxiliary.length
   await setVariable(outputVariable, 'before mixed dispatch')
-  setPrompts(
-    promptRule(manualText),
+  mounted.push('bob')
+  const bobVariable = { moduleId: 'bob', resource: 'variable', scope: 'module' }
+  await lookup({ ...bobVariable, action: 'set', key: inputVariable, value: input,
+    expectedRevisions: (await lookup({ ...bobVariable, action: 'list' })).revisions }, 'write_data')
+  const mixed = (moduleId, order) => ({ moduleId, rules: compileRules([
+    promptRule(moduleId + ' organize'),
     { id: 'review', then: [
-      { id: 'prompt', kind: 'auxiliary-prompt', task, text: taskText },
-      { id: 'process', kind: 'auxiliary-dispatch', task, inputVariable, outputVariable, channelOrder: 20 },
+      { id: 'prompt', kind: 'auxiliary-prompt', task, text: moduleId + ' review' },
+      { id: 'process', kind: 'auxiliary-dispatch', task, inputVariable, outputVariable, channelOrder: order + 20 },
     ] },
-    { id: 'organize', then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', channelOrder: 10 }] },
-  )
+    { id: 'organize', then: [{ id: 'auto', kind: 'auxiliary-dispatch', task: 'memory-organize', channelOrder: order }] },
+  ]) })
+  prompts.replace([mixed('alice', 20), mixed('bob', 10)])
   await send('mixed dispatch')
   await waitFor(async () => assert.equal(await output(), 'fixture response'))
-  assert.deepEqual(auxiliary.slice(mixedStart).map(request => request.purpose), ['memory-organize', 'module-auxiliary'])
+  assert.deepEqual(auxiliary.slice(mixedStart).map(request => request.system), ['bob organize', 'alice organize', 'bob review', 'alice review'])
+  const queuedStart = auxiliary.length
+  taskGate = Promise.withResolvers()
+  try {
+    await send('cancel queued dispatch')
+    await waitFor(() => assert.equal(auxiliary.at(-1).system, 'bob review'))
+    const next = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'interrupt' }] })
+    agent.inject(next)
+    assert.ok(auxiliary.at(-1).signal.aborted)
+    agent.inbox.remove(next.id)
+  } finally { taskGate.resolve(); taskGate = undefined }
+  await waitFor(() => assert.ok(assistedItems().some(item => item.navigate.moduleId === 'bob' && item.status === 'canceled')))
+  assert.equal(auxiliary.length, queuedStart + 1, '新输入阻止排队的其他模块继续派遣')
   setPrompts()
+  deliveryService.detached('bob', agent)
+  mounted.pop()
   deliveryService.detached('alice', agent)
   assert.deepEqual(assistedItems(), [])
   await manage({ action: 'disable' })

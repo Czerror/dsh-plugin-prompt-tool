@@ -202,6 +202,7 @@ function ActionFields(props: {
   const layer = injectionLayer(action.config, context.rule.layer) ?? DEFAULT_INJECTION_LAYER
   const { mergeMode, position, ...injectionDefaults } = asTriggerRecord(entry?.defaults?.config)
   const policy = context.engineMeta.layerFieldPolicies[layer]
+  const usesOrder = layer === 'system-section' || layer === 'runtime-context' || asTriggerRecord(action.config).strategy === 'context-activation'
   const staticAudience = ruleExecutionPoint(action, context.rule, context.meta)?.lifecycle === 'registration'
   const defaults = action.kind === 'request-params' ? { patch: { temperature: undefined, maxTokens: undefined } }
     : action.kind === 'auxiliary-prompt' ? { task: '', text: '' }
@@ -238,7 +239,7 @@ function ActionFields(props: {
           : action.kind === 'pre-step-filter' ? <MessageFilterFields {...context} fieldKey={fieldKey} value={action} onChange={next => props.onChange(next as RuleAction)} />
           : <div className={css.fields}><RuleParameterFields {...context} fieldKey={fieldKey} value={action} defaults={defaults} fieldOptions={entry.options}
           omit={['id', 'kind', ...(continuous ? ['maxPerTurn'] : []), ...(host ? ['capability'] : []), ...(control?.fixed && action.value === control.value ? ['value'] : []), ...(action.kind === 'request-params' ? ['audience', 'modelScope', 'maxTokens'] : [])]}
-          configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', ...staticAudience ? [] : ['audience']] : undefined}
+          configOmit={action.kind === 'inject-text' ? ['modelScope', 'promotion', 'configKind', ...usesOrder ? [] : ['order'], ...staticAudience ? [] : ['audience']] : undefined}
           onChange={next => props.onChange({ ...next, id: action.id, kind: String(next.kind ?? action.kind) } as unknown as RuleAction)} /></div>}
       </>}
   </div>
