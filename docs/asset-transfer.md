@@ -78,7 +78,9 @@
 
 日常编辑只更新 [具名规则](adr/architecture.md#具名规则文件与恢复)。升级插件不会覆盖已有用户副本。旧格式被拒时，重新导入原始来源或按报错转换旧字段，手工重建人设规则。遇到旧记忆或角色来源标记，先备份并将私有记忆拆入 `memory.md`，不要只删标记就分享。
 
-**合并辅助模型规则**　升级前备份 `rules/` 和 `module.yml`。把旧 `auxiliary-prompt` 的 `text` 移到同一模块对应的 `auxiliary-dispatch` 中，保留派遣条件。提示词原有独立条件时，按实际生效的条件组合拆成不同的派遣分支。原来只供手动整理的提示词改为 `auxiliary-dispatch` 并设置 `trigger: manual`，避免每回合自动运行。见[派遣示例](../skills/dsh-module/reference.md#辅助模型派遣)。
+**合并辅助模型规则**　升级前备份 `rules/` 和 `module.yml`。把旧 `auxiliary-prompt` 的 `text` 移到同一模块对应的 `auxiliary-dispatch` 中，保留派遣条件。提示词原有独立条件时，按实际生效的条件组合拆成不同的派遣分支。见[派遣示例](../skills/dsh-module/reference.md#辅助模型派遣)。
+
+原来只供手动整理的提示词改为 `auxiliary-dispatch` 并设置 `trigger: manual`，避免每回合自动运行。手动和自动整理原先共用一条无条件提示词时，保留一个自动整理动作即可。若要保留手动请求的独立条件，或存在多个自动整理动作，请按原提示词条件另设 `trigger: manual` 的整理分支，确保每次手动请求只命中一个动作。
 
 移除旧提示词动作。若该规则已空，同时移除具名规则文件和 `rules/_settings.yml` 中的对应项。同步更新恢复用的 `module.yml`。旧版 Soul 保留 `soul-auto-organize`，合入 `soul-organize-prompt` 的正文。
 
