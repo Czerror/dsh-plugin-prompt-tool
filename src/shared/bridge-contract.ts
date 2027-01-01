@@ -128,6 +128,7 @@ export interface ModuleSummary {
   declares?: string[]
   modelRuleOverrides?: Record<string, boolean>
   resourceRefCount?: number
+  ruleEngineDisabled?: boolean
 }
 
 export interface BridgeRequestMap {

@@ -339,7 +339,7 @@ export function RuleCard(props: {
         {creation ? <>
           <Button disabled={disabled} onClick={creation.onCancel}>{t('common.cancel')}</Button>
           <Button variant="outline" disabled={createDisabled} onClick={() => creation.onSave(false)}>{t('rules.create.save')}</Button>
-          <Button variant="primary" disabled={createDisabled} onClick={() => {
+          <Button variant="primary" disabled={createDisabled || target?.ruleEngineDisabled} onClick={() => {
             if (target?.enabled === false) setConfirmEnable(true)
             else creation.onSave(true)
           }}>{t(creation.saving ? 'rules.saving' : 'rules.create.activate')}</Button>
@@ -361,6 +361,7 @@ export function RuleCard(props: {
           <IconDefinitionOutlineRegular />
         </Button>
       </div>
+      {target?.ruleEngineDisabled && <span role="status" className={css.createHint}>{t('rules.create.engineDisabled')}</span>}
       {creation && (creation.error || !target || scopeMismatch || fieldsPending) && <span role="alert" className={css.createError}>
         {creation.error ?? (!target ? t('rules.targetReadOnly') : scopeMismatch ? t('rules.scopeMismatch') : idDraft?.error ?? t('rules.fieldsPending'))}
       </span>}

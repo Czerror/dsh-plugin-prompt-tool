@@ -24,8 +24,10 @@ export { injectionConfigSpec, ruleActionExecution } from './rules/compile-action
 const RULE_FIELDS = new Set(['id', 'name', 'enabled', 'executionScope', 'layer', 'group', 'groupScope', 'exclusive', 'if', 'then', 'else', 'when', 'do'])
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 
-export function validateRuleGroups(rules: RulePlan) {
-  const groups = new Map<string, CompiledRule[]>()
+type GroupMember = Pick<RuleDefinition, 'group' | 'groupScope' | 'exclusive' | 'enabled'>
+
+export function validateRuleGroups(rules: readonly GroupMember[]) {
+  const groups = new Map<string, GroupMember[]>()
   for (const rule of rules) {
     if (!nonempty(rule.group) || rule.groupScope === 'cross-module') continue
     const group = groups.get(rule.group) ?? []; group.push(rule); groups.set(rule.group, group)

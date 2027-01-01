@@ -18,7 +18,7 @@ const DECLARED_SECTIONS: Partial<Record<BridgeEndpointKey, readonly string[]>> =
   moduleVariables: ['variables', 'variablesEnabled', 'variableGroup'],
   paramOverrides: ['params', 'layerSettings', 'modules', 'capabilities', 'moduleConfigs'],
   rules: ['rules'],
-  moduleCapability: ['modules', 'capabilities'],
+  moduleCapability: ['modules', 'capabilities', 'resourceRefs'],
 }
 
 export function writeLayerSettingsError(write: GateWrite, error: unknown): boolean {

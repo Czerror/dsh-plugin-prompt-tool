@@ -10,6 +10,7 @@ import { enabledModuleIds } from './config-store.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { resolveModuleFacts, resolveModuleParams } from './module-params.ts'
 import { moduleSpecFromSnapshot } from './module-spec.ts'
+import { assertEditableComposition } from './module-composition.ts'
 import { editableDeclarations, usesSkillFallback } from './module-capability-compat.ts'
 
 function declarations(snapshot: ModuleDefinitionSnapshot) {
@@ -33,8 +34,7 @@ export function readModuleCapabilities(dir: string, expectedRevision?: string) {
 
 function editableSnapshot(dir: string, expectedRevision?: string) {
   const snapshot = checkedDefinition(dir, expectedRevision)
-  const { source } = snapshot
-  if (!Array.isArray(source.modules) && !Array.isArray(source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+  assertEditableComposition(snapshot.source)
   return snapshot
 }
 

@@ -14,6 +14,7 @@ import { enabledModuleIds } from './config-store.ts'
 import type { ModuleDeployment } from './config-store.ts'
 import { modelRequestRules } from './prompt-configs.ts'
 import { moduleFactsView, resolveModuleFacts, resolveModuleParams } from './module-params.ts'
+import { enabledRuleAudiences } from './module-capability-compat.ts'
 import { assertModuleDefinitionCurrent, loadValidatedModuleDefinition, restoreModuleRules, serializeModuleDefinition } from './module-slices.ts'
 import { parseDefinition, projectSource, readDefinitionText } from './module-snapshot.ts'
 import { failureReason, revisionOf, rulesConflict, withModuleLock } from './module-write.ts'
@@ -51,6 +52,7 @@ export function readModuleCatalog(moduleRoot: string, deployment: ModuleDeployme
         ...(typeof spec.description === 'string' && spec.description.length > 0 ? { description: spec.description } : {}),
         ...(spec.meta !== undefined && spec.meta !== null ? { meta: spec.meta } : {}),
         facts: moduleFactsView(facts),
+        ...(!enabledRuleAudiences(spec).size ? { ruleEngineDisabled: true } : {}),
         ...(spec.resourceRefs?.length ? { resourceRefCount: spec.resourceRefs.length } : {}),
         ...(modelRules.length === 0 ? {} : { modelRuleOverrides: Object.fromEntries(modelRules.map(rule => [rule.id, hasRule(rule.id)])) }),
         declares: declaredKeys,

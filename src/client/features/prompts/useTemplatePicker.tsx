@@ -108,10 +108,13 @@ export function useRuleCreate(props: {
   }
 
   const toolbar = <>
-    <Button variant="primary" disabled={saving} onClick={begin}><IconAddOutlineRegular />{t('rules.create.blank')}</Button>
-    <Button variant="outline" disabled={saving} aria-haspopup="dialog"
+    <Button variant="primary" disabled={saving} onClick={begin}
+      data-action-hint={t('rules.create.blankHint', { name: targets.find(item => item.id === defaultTarget)?.name || defaultTarget })}>
+      <IconAddOutlineRegular />{t('rules.create.blank')}
+    </Button>
+    <Button variant="outline" disabled={saving} aria-haspopup="dialog" data-action-hint={t('rules.create.templateHint')}
       aria-expanded={picker?.kind === 'rules' || picker?.kind === 'target'}
-      onClick={event => { void openPicker(event.currentTarget) }}><IconTemplateOutlineRegular />{t('modules.addTemplates')}</Button>
+      onClick={event => { void openPicker(event.currentTarget) }}><IconTemplateOutlineRegular />{t('templates.aria')}</Button>
   </>
   const dialogs = picker?.kind === 'target'
     ? <TemplateTargetPicker t={t} template={picker.template} modules={targets}

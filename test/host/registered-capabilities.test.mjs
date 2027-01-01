@@ -294,7 +294,7 @@ test('工作台创建首条规则和组合引用时，旧版本不能停用来�
   const ref = { kind: 'rule', moduleId: id, ruleId: rule.id }
   const compose = revision => call('composeModule', { name: '组合', resourceRefs: [ref],
     disableDirect: [{ moduleId: id, ruleId: rule.id }], sourceRevisions: { [id]: revision } })
-  const second = { ...rule, id: 'second' }
+  const second = { ...rule, id: 'second', group: 'level', exclusive: true }
   assert.equal((await call('createPersonalRule', { rule: second })).status, 409)
   assert.equal((await call('rules', { createRule: second }, id)).value.createdRuleId, second.id)
   assert.equal((await compose(before.revision)).status, 409)
@@ -311,6 +311,14 @@ test('工作台创建首条规则和组合引用时，旧版本不能停用来�
   assert.equal((await update(disabled)).status, 200)
   assert.equal((await update([])).status, 409)
   assert.deepEqual((await resources(target)).resourceRefs, disabled)
+  const alternative = { ...second, id: 'alternative', enabled: false }
+  assert.equal((await call('rules', { createRule: alternative }, id)).status, 200)
+  const conflict = await call('composeModule', { name: '冲突组合', sourceRevisions: { [id]: (await resources(id)).revision },
+    resourceRefs: [second, alternative].map(item => ({ ...ref, ruleId: item.id })),
+    disableDirect: [{ moduleId: id, ruleId: second.id }] })
+  assert.equal(conflict.status, 409)
+  assert.deepEqual(await switches(), { first: false, second: true, alternative: false })
+  assert.deepEqual(enabledModuleIds(moduleRoot), [target])
 })
 
 test('三个工作台入口共用恢复刷新，首屏与恢复都不发起模型发现', async t => {

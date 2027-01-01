@@ -246,7 +246,8 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
   }
   const defaultTarget = moduleFilter && writableIds.has(moduleFilter) ? moduleFilter : PERSONAL_MODULE_ID
   const targets = useMemo(() => {
-    const choices = modules.targets.map(({ id, enabled }) => ({ id, name: moduleNames.get(id), enabled: enabled === true }))
+    const choices = modules.targets.map(({ id, enabled, ruleEngineDisabled }) =>
+      ({ id, name: moduleNames.get(id), enabled: enabled === true, ruleEngineDisabled }))
     return [
       ...choices.filter(item => item.id === defaultTarget),
       ...moduleNames.has(PERSONAL_MODULE_ID) ? [] : [{ id: PERSONAL_MODULE_ID, name: t('rules.create.personal') }],
@@ -803,7 +804,12 @@ export function RulesWorkspace(props: RulesWorkspaceProps): ReactNode {
     </div></HintTooltip>
     {create.dialogs}
     {refsTarget && <ResourceDialog key={refsTarget} moduleId={refsTarget} t={t} store={store}
-      onSaved={props.diagnostics.invalidate} onClose={() => setRefsTarget(undefined)} />}
+      onSaved={props.diagnostics.invalidate} onClose={() => {
+        setRefsTarget(undefined)
+        if (showList) requestAnimationFrame(() => {
+          if (document.activeElement === document.body) workspaceHeading.current?.focus({ preventScroll: true })
+        })
+      }} />}
     {discard && <ConfirmDialog title={t('triggers.discard')} description={t('triggers.discardHint')} confirmLabel={t('triggers.discard')} cancelLabel={t('triggers.cancel')}
       onCancel={() => setDiscard(undefined)} onConfirm={() => {
         const owner = feedbackOwners.find(owner => owner.moduleId === discard)

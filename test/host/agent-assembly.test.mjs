@@ -269,7 +269,7 @@ test('多个模块只装配停用来源中引用的规则和工具，来源更�
   const publish = text => installFixture(moduleId, {
     id: moduleId, variables: { label: 'source' },
     capabilities: [{ use: 'plugin.rules' }, { use: 'plugin.unlock-tools' }, { use: 'plugin.custom-tools' }],
-    customTools: ['selected', 'unselected'].map(id => ({
+    customTools: [' selected ', 'unselected'].map(id => ({
       id, description: id, parameters: {}, output: { schema: { type: 'object', additionalProperties: true } },
       execute: { kind: 'fs', action: 'read', path: 'note.md' },
     })),

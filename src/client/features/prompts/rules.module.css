@@ -433,6 +433,7 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .createFields > span { color: var(--pt-muted); }
 .createFields input, .createFields > button { min-inline-size: 0; inline-size: 100%; max-inline-size: 100%; }
 .canvasTopbar[data-creating] .commandCluster { border: 0; box-shadow: none; padding: 0; min-block-size: 32px; gap: 4px; }
+.createHint { flex-basis: 100%; color: var(--pt-muted); }
 .createError { flex: 1 0 100%; min-inline-size: 0; color: var(--pt-danger); overflow-wrap: anywhere; max-block-size: 12vh; overflow: auto; }
 .ruleListHeader .workspaceHeading { min-inline-size: 0; }
 .ruleListHeader:has([role=alert]) .workspaceHeading { max-inline-size: 40%; }

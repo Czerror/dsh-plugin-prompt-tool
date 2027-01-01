@@ -33,7 +33,6 @@ export const PARAMS_ZH = {
   'modules.group.instruction-hint': '指令路径提示',
   'modules.group.tool-git-bash': 'Git Bash',
 
-  'modules.addTemplates': '添加内置规则',
   'refs.compose': '组合为模块',
   'refs.manage': '管理引用',
   'refs.count': '{count} 项引用',
@@ -104,7 +103,6 @@ export const PARAMS_EN: Record<keyof typeof PARAMS_ZH, string> = {
   'modules.group.instruction-hint': 'Instruction path hints',
   'modules.group.tool-git-bash': 'Git Bash',
 
-  'modules.addTemplates': 'Add built-in rule',
   'refs.compose': 'Combine rules into a module',
   'refs.manage': 'Manage references',
   'refs.count': '{count} references',

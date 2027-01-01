@@ -18,7 +18,7 @@ export function projectResources(spec: ModuleSpec, refs: ReadonlyMap<string, Res
     return direct ? [rule] : []
   })
   const customTools = (spec.customTools ?? []).filter(tool => record(tool) && typeof tool.id === 'string'
-    && tool.enabled !== false && selected({ moduleId, kind: 'tool', toolId: tool.id }))
+    && tool.enabled !== false && selected({ moduleId, kind: 'tool', toolId: tool.id.trim() }))
   const facts = resolveModuleFacts(spec, resolveModuleParams(spec))
   const capabilities = runtimeDeclarations(spec, facts).filter(row => {
     if (row.mode === 'disable') return false

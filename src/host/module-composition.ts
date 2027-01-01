@@ -1,5 +1,12 @@
 import { byLegacy, OFFICIAL_RECIPE_ROWS } from '../shared/capabilities/catalog.ts'
 import type { ModuleSpec } from './module-spec.ts'
+import { ModuleWriteError } from './module-write.ts'
+
+export function assertEditableComposition(source: Record<string, unknown>) {
+  if (![source.modules, source.capabilities, source.resourceRefs].some(Array.isArray)) {
+    throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+  }
+}
 
 export function validateModuleSource(spec: ModuleSpec): string[] | null {
   if (spec.modules === undefined) return spec.capabilities === undefined && spec.resourceRefs === undefined ? null : []

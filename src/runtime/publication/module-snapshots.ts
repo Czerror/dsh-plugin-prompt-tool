@@ -5,8 +5,8 @@ import { resolveModuleDir, userModulesDir } from '../../host/module-dirs.ts'
 import { readGlobalLayerSettingsSafe } from '../../host/config-store.ts'
 import { assertModuleId } from '../../host/module-install.ts'
 import { readRuntimeModuleSpec } from '../../host/module-spec.ts'
-import { restoreModuleRules } from '../../host/module-slices.ts'
-import { failureReason, ModuleWriteError } from '../../host/module-write.ts'
+import { readNamedModuleMeta, restoreModuleRules } from '../../host/module-slices.ts'
+import { failureReason, ModuleWriteError, namedRulesDirectory } from '../../host/module-write.ts'
 import { RULES_DIR, RULES_SETTINGS_FILE } from '../../host/paths.ts'
 import { resourceRefKey, type ResourceRef } from '../../shared/resource-refs.ts'
 import { ModulePreparationError, prepareDefinition, type PreparedAssembly } from '../capabilities/prepare-module.ts'
@@ -81,19 +81,25 @@ export function createModuleSnapshots(moduleRoot: string, warnOnce: (message: st
       const direct = definitions.has(id)
       const source = definitions.get(id) ?? read(id)
       try {
+        if (watchReference && source.stamp !== undefined) {
+          const dir = 'error' in source ? resolveModuleDir(id, moduleRoot) : source.dir
+          const rulesDir = 'error' in source ? namedRulesDirectory(dir) : join(dir, RULES_DIR)
+          watchReference(join(rulesDir, RULES_SETTINGS_FILE), id, false)
+          const settings = 'error' in source ? readNamedModuleMeta(dir).settings : undefined
+          for (const ref of refs.values()) {
+            if (ref.kind !== 'rule') continue
+            if ('error' in source ? !settings?.rules.has(ref.ruleId) : !Object.hasOwn(source.snapshot.revisions.rules, ref.ruleId)) continue
+            watchReference(join(rulesDir, ref.ruleId + '.yml'), id, source === readSources.get(id))
+          }
+        }
         if ('error' in source) {
           if (direct) throw source.error
           continue
         }
-        watchReference?.(join(source.dir, RULES_DIR, RULES_SETTINGS_FILE), id, false)
         const spec = projectResources(source.spec, refs, direct, warnOnce)
         if (!spec) continue
         const signature = source.signature + JSON.stringify([direct, ...refs.keys()])
         definitions.set(id, { ...source, original: source, referenceOnly: !direct, spec, signature })
-        for (const rule of spec.rules ?? []) {
-          if (!refs.has(resourceRefKey({ kind: 'rule', moduleId: id, ruleId: rule.id }))) continue
-          watchReference?.(join(source.dir, RULES_DIR, rule.id + '.yml'), id, source === readSources.get(id))
-        }
       } catch (error) {
         definitions.set(id, { error: new ModuleWriteError(failureReason(error), 400, 'module-broken') })
       }

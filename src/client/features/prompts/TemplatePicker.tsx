@@ -70,6 +70,7 @@ export interface TemplateTargetListEntry {
   id: string
   name?: string
   enabled?: boolean
+  ruleEngineDisabled?: boolean
 }
 
 export function TemplateTargetPicker(props: {

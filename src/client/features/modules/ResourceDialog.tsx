@@ -110,8 +110,9 @@ export function ResourceDialog(props: {
   const catalog = useResources(store, t, target)
   const saved = catalog?.value?.resourceRefs ?? []
   const used = new Set(saved.map(resourceRefKey))
+  const sources = new Set(targets.filter(module => module.id !== target && !module.ruleEngineDisabled).map(module => module.id))
   const options = rows?.flatMap(({ moduleId, draft, entry, unsaved, identity }) => {
-    if (target === moduleId || unsaved || !draft.definitionRevision || !canSubmitRules(draft, entry.key)
+    if (!sources.has(moduleId) || unsaved || !draft.definitionRevision || !canSubmitRules(draft, entry.key)
       || entry.previousId !== entry.value.id || draft.publicationPending) return []
     const ref = { kind: 'rule' as const, moduleId, ruleId: entry.value.id }
     return used.has(resourceRefKey(ref)) ? [] : [{ identity, ref, name: entry.value.name, revision: draft.definitionRevision, enabled: entry.value.enabled !== false }]

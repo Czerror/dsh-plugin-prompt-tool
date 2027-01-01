@@ -9,6 +9,7 @@ import type { RuleEditSession } from './module-edit-session.ts'
 import { record, rulesConflict, ModuleWriteError } from './module-write.ts'
 import { reservedConfigSequences } from './module-config-order.ts'
 import { enabledModuleIds } from './config-store.ts'
+import { assertEditableComposition } from './module-composition.ts'
 import { assertCrossModuleGroups, assertCrossModuleParticipantPaths } from './module-rule-groups.ts'
 
 export interface ModuleRulesSnapshot { definitionRevision: string; rules: RuleDefinition[]; revisions: RuleRevisions }
@@ -106,7 +107,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   const expectedRevisions = request.expectedRevisions
   const checkSettings = () => { if (expectedRevisions.settings !== snapshot.revisions.settings) throw rulesConflict('规则状态已变化，请重新读取') }
   const checkRule = (id: string) => { if (expectedRevisions.rules?.[id] !== snapshot.revisions.rules[id]) throw rulesConflict(`规则 ${id} 正文已变化，请重新读取`) }
-  if (!Array.isArray(snapshot.source.modules) && !Array.isArray(snapshot.source.capabilities)) throw new ModuleWriteError('当前组合没有可编辑的能力清单')
+  assertEditableComposition(snapshot.source)
   const previous = (snapshot.source.rules ?? []) as RuleDefinition[]
   const rules = request.activateRuleId === undefined ? [...previous] : structuredClone(previous)
   if (snapshot.source.configOrder !== undefined && !record(snapshot.source.configOrder)) throw new ModuleWriteError('configOrder 必须是对象')
@@ -167,12 +168,13 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
   if (Object.keys(order).length) expected.configOrder = order
   else if (Object.keys(orderBefore).length) delete expected.configOrder
   const root = dirname(snapshot.dir), moduleId = basename(snapshot.dir)
-  const participants = [...new Set([...enabledModuleIds(root), moduleId])]
-  const overrides = new Map<string, readonly RuleDefinition[]>([[moduleId, rules]])
+  const active = enabledModuleIds(root)
+  const overrides = new Map([[moduleId, { source: snapshot.source, rules }]])
   const crossCandidates: Array<{ snapshot: ModuleDefinitionSnapshot; commit: () => ModuleDefinitionSnapshot }> = []
   if (request.activateRuleId !== undefined) {
     const target = rules.find(rule => rule.id === request.activateRuleId)
     if (target?.group !== undefined && (target.groupScope ?? 'module') === 'cross-module' && target.enabled !== false) {
+      const participants = [...new Set([...active, moduleId])]
       assertCrossModuleParticipantPaths(root, participants)
       const peerSnapshots = new Map<string, ModuleDefinitionSnapshot>()
       for (const id of participants) if (id !== moduleId) peerSnapshots.set(id, loadModuleDefinition(join(root, id)))
@@ -183,13 +185,13 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
         for (const peerRule of rules) if (peerRule !== target && peerRule.group === target.group && (peerRule.groupScope ?? 'module') === 'cross-module') peerRule.enabled = false
       }
       for (const [id, peer] of peerSnapshots) {
-        overrides.set(id, peer.rules)
+        overrides.set(id, { source: peer.source, rules: peer.rules })
         const peers = peer.rules.filter(rule => rule.group === target.group && (rule.groupScope ?? 'module') === 'cross-module')
         if (!groupExclusive || !peers.some(rule => rule.enabled !== false)) continue
         const nextRules = structuredClone(peer.rules)
         for (const peerRule of nextRules) if (peerRule.group === target.group && (peerRule.groupScope ?? 'module') === 'cross-module') peerRule.enabled = false
         crossCandidates.push({ snapshot: peer, commit: prepareModuleChanges(peer, { ...peer.source, rules: nextRules }) })
-        overrides.set(id, nextRules)
+        overrides.set(id, { source: peer.source, rules: nextRules })
       }
     }
   }
@@ -197,7 +199,7 @@ export function editModuleRules(directory: string, request: ModuleRuleEditReques
     const current = loadModuleDefinition(candidate.snapshot.dir, candidate.snapshot)
     if (current.revision !== candidate.snapshot.revision) throw rulesConflict('跨模块互斥成员已变化，请重新读取后保存')
   }
-  assertCrossModuleGroups(root, participants, overrides)
+  assertCrossModuleGroups(root, active, overrides)
   const commit = prepareModuleChanges(snapshot, expected, renamed)
   if (request.validateOnly) return publicSnapshot(snapshot, undefined, rules)
   let saved: ModuleDefinitionSnapshot | undefined

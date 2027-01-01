@@ -1,14 +1,15 @@
 import { basename } from 'node:path'
 import { capabilityDefinition } from '../shared/capabilities/catalog.ts'
 import { parseResourceRefs, resourceRefKey, type ModuleResources, type ResourceRef } from '../shared/resource-refs.ts'
-import { enableModuleWithOrder } from './config-store.ts'
-import { runtimeDeclarations } from './module-capability-compat.ts'
+import { enabledModuleIds, enableModuleWithOrder } from './config-store.ts'
+import { enabledRuleAudiences, runtimeDeclarations } from './module-capability-compat.ts'
 import { installComposedModule } from './module-catalog.ts'
 import { appendModuleConfigOrder } from './module-config-order.ts'
 import { userModulesDir } from './module-dirs.ts'
 import { assertModuleDirectory } from './module-install.ts'
 import { validateName } from './module-name.ts'
 import { resolveModuleFacts, resolveModuleParams } from './module-params.ts'
+import { assertCrossModuleGroups } from './module-rule-groups.ts'
 import { loadModuleDefinition, prepareModuleChanges, type ModuleDefinitionSnapshot } from './module-slices.ts'
 import { moduleSpecFromSnapshot } from './module-spec.ts'
 import { failureReason, ModuleWriteError, record, rulesConflict } from './module-write.ts'
@@ -17,8 +18,10 @@ export function moduleResources(snapshot: ModuleDefinitionSnapshot): ModuleResou
   const spec = moduleSpecFromSnapshot(snapshot)
   const moduleId = spec.id
   const resources: ModuleResources['resources'] = []
-  for (const rule of snapshot.rules) {
-    resources.push({ ref: { kind: 'rule', moduleId, ruleId: rule.id }, name: rule.name || rule.id })
+  if (enabledRuleAudiences(spec).size) {
+    for (const rule of snapshot.rules) {
+      resources.push({ ref: { kind: 'rule', moduleId, ruleId: rule.id }, name: rule.name || rule.id })
+    }
   }
   for (const key of Object.keys(snapshot.variables)) resources.push({ ref: { kind: 'variable', moduleId, key }, name: key })
   const facts = resolveModuleFacts(spec, resolveModuleParams(spec))
@@ -86,6 +89,15 @@ export async function composeModule(dir: string | undefined, input: Record<strin
       const rules = source.rules.map(rule => ids.has(rule.id) ? { ...rule, enabled: false } : rule)
       commits.push(prepareModuleChanges(source, { ...source.source, rules }))
     }
+  }
+
+  if (changed.some(ref => ref.kind === 'rule')) {
+    const active = enabledModuleIds(root)
+    if (target) {
+      const id = basename(target.dir)
+      const proposed = { source: { ...target.source, resourceRefs: refs }, rules: target.rules }
+      assertCrossModuleGroups(root, active.includes(id) ? active : [id], new Map([[id, proposed]]))
+    } else assertCrossModuleGroups(root, active, undefined, refs)
   }
 
   let id: string
