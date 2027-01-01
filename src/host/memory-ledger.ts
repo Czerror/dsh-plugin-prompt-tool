@@ -186,6 +186,35 @@ function validateText(value: unknown, field: string, limit = 8192): asserts valu
   if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > limit) throw new Error(`账本 ${field} 必须非空且不超过 ${limit} 字节`)
 }
 
+function createEntry(fields: EventFields, by: string, origin?: ContinuitySource): LedgerRow {
+  return { ...fields, id: randomBytes(32).toString('hex'), t: new Date().toISOString(), by, ...(origin ? { origin: { ...origin } } : {}) }
+}
+
+function appendEntries(moduleDir: string, index: Index, entries: LedgerRow[], signal?: AbortSignal) {
+  const prefix = index.content && !index.content.endsWith('\n') ? '\n' : ''
+  const lines = prefix + entries.map(entry => JSON.stringify(entry)).join('\n') + '\n'
+  if (Buffer.byteLength(index.content) + Buffer.byteLength(lines) > MAX_DATA_FILE_BYTES) throw new Error('账本超过 8 MiB')
+  ensureLedgerDirectory(moduleDir)
+  const file = resolveModuleFilePath(moduleDir, LEDGER_PATH, ['data'])
+  signal?.throwIfAborted()
+  appendFileSync(file, lines, 'utf8')
+}
+
+export function invalidateMemoryEntries(moduleDir: string, targetIds: ReadonlySet<string>, caller: LedgerCaller): void {
+  const { sessionId, signal } = caller
+  if (!sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
+  withModuleLock(dirname(moduleDir), basename(moduleDir), () => {
+    signal?.throwIfAborted()
+    const index = acquire(moduleDir)
+    const entries = Array.from(targetIds, targetId => {
+      const fields: EventFields = { event: 'invalidate', type: 'invalidate', text: '整理时移除', targetId }
+      if (targetOf(index, fields)?.revision) throw new Error('账本目标已修订或收口，请重新核对')
+      return createEntry(fields, sessionId)
+    })
+    appendEntries(moduleDir, index, entries, signal)
+  })
+}
+
 function writeEntry(moduleDir: string, fields: EventFields, caller: LedgerCaller) {
   const { sessionId, origin, signal } = caller
   if (!sessionId?.trim()) throw new Error('账本写入需要真实会话身份')
@@ -207,13 +236,8 @@ function writeEntry(moduleDir: string, fields: EventFields, caller: LedgerCaller
       }
       throw new Error('账本目标已修订或收口，请重新核对')
     }
-    const entry: LedgerRow = { ...fields, id: randomBytes(32).toString('hex'), t: new Date().toISOString(), by: sessionId, ...(origin ? { origin: { ...origin } } : {}) }
-    const line = (index.content && !index.content.endsWith('\n') ? '\n' : '') + JSON.stringify(entry) + '\n'
-    if (Buffer.byteLength(index.content) + Buffer.byteLength(line) > MAX_DATA_FILE_BYTES) throw new Error('账本超过 8 MiB')
-    ensureLedgerDirectory(moduleDir)
-    const file = resolveModuleFilePath(moduleDir, LEDGER_PATH, ['data'])
-    signal?.throwIfAborted()
-    appendFileSync(file, line, 'utf8')
+    const entry = createEntry(fields, sessionId, origin)
+    appendEntries(moduleDir, index, [entry], signal)
     return { entry, appended: true }
   })
 }
