@@ -194,6 +194,7 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
       try {
         activate(sources)
         accepted = sources.map(({ moduleId, rules }) => ({ moduleId, rules }))
+        sectionPresentation.invalidate(options.agent?.session)
       } catch (error) {
         try { activate(accepted) }
         catch (restoreError) {
@@ -217,6 +218,7 @@ export function createRuleRuntime(ctx: Context, options: MountRuleSourcesOptions
     dispose() {
       if (!active) return
       active = false
+      sectionPresentation.invalidate(options.agent?.session)
       sectionPresentation.dispose()
       releaseAssembly?.()
       policies.dispose()

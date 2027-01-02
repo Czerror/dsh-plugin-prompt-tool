@@ -51,6 +51,7 @@ export const BRIDGE_ENDPOINTS = {
   moduleConfigOrder: '/module-config-order',
   moduleCapability: '/module-capability',
   toolCatalog: '/tool-catalog',
+  systemSections: '/system-sections',
   contextActivationDiagnostics: '/context-activation-diagnostics',
   ruleDiagnostics: '/rule-diagnostics',
   sessionActivityStop: '/session-activity-stop',
@@ -92,6 +93,7 @@ export const BRIDGE_SUBJECT_POLICY = {
   moduleConfigOrder: 'none',
   moduleCapability: 'required',
   toolCatalog: 'none',
+  systemSections: 'none',
   contextActivationDiagnostics: 'none',
   ruleDiagnostics: 'none',
   sessionActivityStop: 'none',
@@ -174,6 +176,7 @@ export interface BridgeRequestMap {
     | { action?: undefined; expectedRevision?: string }
   ) & { moduleId: string; refreshOnly?: boolean }
   toolCatalog: { sessionId: string }
+  systemSections: { sessionId?: string; name?: string }
   contextActivationDiagnostics: { sessionId?: string } | undefined
   ruleDiagnostics: undefined
   sessionActivityStop: { sessionId: string; itemId: string }
@@ -366,6 +369,7 @@ export interface BridgeValueMap {
   moduleConfigOrder: (ModuleConfigOrderSnapshot | ModuleConfigOrderPatch) & PublicationFields
   moduleCapability: { changed: boolean; addedModules?: string[]; removedModules?: string[]; capabilityIds: string[]; snapshot?: ModuleCapabilitySnapshot } & PublicationFields
   toolCatalog: { complete: boolean; unlockTool?: string; tools: Array<{ name: string; description?: string }> }
+  systemSections: { names: string[]; sessionActive: boolean; section?: { text: string; truncated?: boolean; redacted?: boolean; recent?: boolean } }
   contextActivationDiagnostics: { preStep?: PreStepDiagnostics; records: ContextActivationDiagnosticRecord[]; truncated: boolean; step: number; evaluated: boolean }
   ruleDiagnostics: { records: RuleDiagnosticRecord[]; dropped?: number; configs?: { enabled: number; total: number } }
   sessionActivityStop: { stopped: boolean }

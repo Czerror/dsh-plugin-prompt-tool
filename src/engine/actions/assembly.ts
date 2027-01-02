@@ -5,7 +5,7 @@ import type { Action, BindAction, PromptConfigCompileOptions } from './shared.ts
 import { actionFailure, NAME_LIST, requireString } from './shared.ts'
 import { interpolateVariables } from '../interpolate.ts'
 import { toolStepFor } from '../tool-scope.ts'
-import { addedSection, authorSectionName, bindStandaloneSections, filteredSections, isAddedSection } from '../sections.ts'
+import { addedSection, authorSectionName, bindStandaloneSections, filteredSections, isAddedSection, rememberSectionInputs } from '../sections.ts'
 
 interface Replacement { name: string; text: string; match?: string | readonly string[] }
 interface Plan<T> { entries: readonly T[]; warnOnce: WarnOnce; plugin: string }
@@ -196,6 +196,7 @@ export function prepareAssembly(action: Action, plugin: string, _promptConfigOpt
     if (standalone && !take(context)) return assembled
     try {
       let result: PromptPresentation & { [filteredSections]?: AssembledSection[] } = assembled
+      if (target.sections) rememberSectionInputs(context, result.sections)
       let contextPlan
       const replacedSections = replaceEntries(result.sections, sectionsReplace, 'sections', plugin, warnOnce, replacementFrame?.sections)
       if (replacedSections !== result.sections) result = { ...result, sections: replacedSections }
