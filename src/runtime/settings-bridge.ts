@@ -15,6 +15,7 @@ import { resourceRoutes } from './routes/resources.ts'
 import { metaRoutes } from './routes/meta.ts'
 import { paramsRoutes } from './routes/params.ts'
 import { sessionActivityRoutes } from './routes/session-activities.ts'
+import { systemSectionRoutes } from './routes/system-sections.ts'
 import { memoryKnowledgeRoutes } from './routes/memory-knowledge.ts'
 import { transferRoutes } from './routes/transfer.ts'
 import type { SessionActivitiesService } from './session-activities.ts'
@@ -44,6 +45,9 @@ export function registerSettingsBridge(ctx: Context, deps: BridgeDeps): void {
   })
   ctx.inject(['agents', 'tools', 'webServer'], scope => {
     scope.effect(() => mountBridgeRoutes(scope, deps, () => diagnosticsRoutes({ scope, deps })), 'prompt-tool: tool surface')
+  })
+  ctx.inject(['systemPrompt', 'webServer'], scope => {
+    scope.effect(() => mountBridgeRoutes(scope, deps, () => systemSectionRoutes(scope)), 'prompt-tool: system sections')
   })
   ctx.inject(['webServer'], scope => {
     scope.effect(() => mountBridgeRoutes(scope, deps, resources => sessionActivityRoutes(resources, () =>

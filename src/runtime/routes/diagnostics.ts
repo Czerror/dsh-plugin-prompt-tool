@@ -15,7 +15,7 @@ import type { BridgeRuntime } from '../bridge-runtime.ts'
 
 type DiagnosticsRuntime = Pick<BridgeRuntime, 'scope' | 'deps'>
 
-function isSessionId(value: unknown): value is Agent['id'] {
+export function isSessionId(value: unknown): value is Agent['id'] {
   const session = readSessionIdField({ sessionId: value })
   return session.ok && session.sessionId !== undefined && session.sessionId === value
 }

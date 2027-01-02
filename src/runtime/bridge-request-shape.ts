@@ -37,6 +37,7 @@ const BRIDGE_REQUEST_FIELDS = {
   moduleConfigOrder: { fields: ['moduleId', 'entries', 'move', 'expectedRevision', 'refreshOnly'] },
   moduleCapability: { fields: ['action', 'capabilityId', 'capabilities', 'expectedRevision', 'refreshOnly'] },
   toolCatalog: { fields: ['sessionId'] },
+  systemSections: { fields: ['sessionId', 'name'] },
   contextActivationDiagnostics: { fields: ['sessionId'] },
   ruleDiagnostics: { fields: [] },
   sessionActivityStop: { fields: ['sessionId', 'itemId'] },

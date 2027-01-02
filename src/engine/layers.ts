@@ -16,7 +16,7 @@ import { ruleFrame, actionMatches, actionMemoryReminder, recheckMemoryReminder }
 import { modelOf } from './conditions/subject.ts'
 import { deferToolCatalog, toolCatalogNames, toolStepFor } from './tool-scope.ts'
 import { PROMPT_SOURCE, textRegistrationName, identityStampOf, injectedMessage, notice, ruleSummary, type RuleDelivery } from './delivery.ts'
-import { createSectionPresentation } from './sections.ts'
+import { createSectionPresentation, sectionPreview } from './sections.ts'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 
 import type { Context, Events as HostEvents } from '@deepseek-ai/cordis'
@@ -358,7 +358,10 @@ function wireRuleTextContributions(ctx: Context, configs: PromptConfig[], regist
       keep(systemPrompt[section ? 'section' : 'context']({
         name: entryName,
         order: base.order,
-        text: section ? marker : (context: AssembleContext) => holderOf!(context).text,
+        text: section ? (context: AssembleContext) => {
+          if (!(sectionPreview in context)) return marker
+          return context[sectionPreview] === entryName ? group.flatMap(config => config.texts).join('\n\n') : ''
+        } : (context: AssembleContext) => holderOf!(context).text,
         ...base.fill === 'memory-context' ? { interpolate: false } : {},
       }), `${name}: conditional ${entryName}`)
     } catch (error) { throw sourceError === undefined ? error : sourceError(error, base.moduleId) }

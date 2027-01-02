@@ -19,6 +19,7 @@ import { installSkillDescriptionProjection, settleSkillDescriptions } from './to
 import { normalizeMessageShapeAssembly } from './message-shape-guards.ts'
 import { compactMcpCatalogs, describeMcpLoaders } from './mcp-discovery.ts'
 import { cordisRoot } from './shared.ts'
+import { sectionPreview } from './sections.ts'
 import { guardRootSteps, projectDescriptions } from '../internal/tool-admission.ts'
 
 interface AssemblyOwner {
@@ -204,7 +205,7 @@ function createInstallation(ctx: Context) {
       const method = value as Context['systemPrompt']['assemble']
       return async (context: StepContext = {}): Promise<PromptAssembly> => {
         const { agent, signal } = context
-        if (agent === undefined) return Reflect.apply(method, target, [context])
+        if (agent === undefined || sectionPreview in context) return Reflect.apply(method, target, [context])
         const current = selected(agent)
         if (current.length === 0) return Reflect.apply(method, target, [context])
         const step = context.toolStep && attach(context.toolStep, context, ctx.get('tools')!)

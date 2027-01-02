@@ -150,6 +150,55 @@ test('独立动作按作用域裁剪预览并拒绝实际执行', async t => {
   assert.equal((await h.execute(undefined, 'hidden')).results[0].result.isError, false)
 })
 
+async function bridgeReader(root, endpoint) {
+  await root.use(WebServer, { host: '127.0.0.1', port: 0 })
+  const peer = new Peer(root, { principal: { kind: 'owner' } })
+  root.on('webserver/authorize', () => ({ kind: 'allow', peer }))
+  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { ...idlePublication }) } })
+  return async body => {
+    const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + endpoint,
+      { method: 'POST', body: JSON.stringify(body) })
+    assert.equal(response.status, 200)
+    return (await response.json()).value
+  }
+}
+
+test('系统段预览保留替换前的原文，只向当前会话提供其已注册的段', async t => {
+  const { startRuleAgent } = await import('../fixtures/live-rule-agent.mjs')
+  const { compileRules } = await import('../../src/engine/rule-spec.ts')
+  const { ctx, agent, runtime } = await startRuleAgent(t, home)
+  const read = await bridgeReader(ctx, BRIDGE_ENDPOINTS.systemSections)
+  const name = 'fixture-section', sessionId = agent.session.id
+  ctx.systemPrompt.section({ name, order: 0, text: 'GLOBAL' })
+  const local = agent.ctx.use({ inject: ['systemPrompt'], apply(scope) {
+    scope.systemPrompt.section({ name, order: 0, text: context => context.agent?.id ?? 'NO-AGENT' })
+  } })
+  await local
+  const extra = { name: 'fixture-extra', text: 'ADDED' }
+  const edit = { id: 'edit', kind: 'assembly', target: { sections: { add: [extra], replace: [{ name, text: 'REPLACED' }] } } }
+  runtime.replace([{ moduleId: 'example', rules: compileRules([{ id: 'rule', then: [edit] }]) }])
+  const assemble = () => agent.ctx.systemPrompt.assemble({ agent, scope: agent, session: agent.session })
+  const { sections } = await assemble()
+  assert.equal(sections.find(item => item.name === name)?.text, 'REPLACED')
+  const list = await read({})
+  assert.ok(list.names.includes(name))
+  assert.equal(list.section, undefined)
+  const added = await read({ sessionId, name: extra.name })
+  assert.ok(added.names.includes(extra.name))
+  assert.equal(added.section.text, extra.text)
+  assert.equal((await read({ sessionId, name })).section.text, agent.id)
+  assert.equal((await read({ name })).section.text, 'GLOBAL')
+  const absent = await read({ sessionId: 'missing', name })
+  assert.equal(absent.sessionActive, false)
+  assert.notEqual(absent.section?.text, agent.id)
+  assert.ok(!absent.names.includes(extra.name))
+  await local.dispose()
+  assert.equal((await read({ sessionId, name })).section.text, 'GLOBAL')
+  runtime.replace([])
+  await assemble()
+  assert.ok(!(await read({ sessionId })).names.includes(extra.name))
+})
+
 for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的身份、PTC 声明及工具目录使用同一步已接受的投影（${mode}）`, async t => {
   const opaque = mode === '后装'
   const forcePtc = mode === 'Native'
@@ -225,16 +274,8 @@ for (const mode of ['早装', '后装', 'Native']) test(`官方会话提交的�
   } })
   runtime = createAgentAssembly(root, { moduleRoot, enabledModules: () => [id] })
   handle = await root.agents.create({ sessionId: id, agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: home } })
-  await root.use(WebServer, { host: '127.0.0.1', port: 0 })
-  const peerConnection = new Peer(root, { principal: { kind: 'owner' } })
-  root.on('webserver/authorize', () => ({ kind: 'allow', peer: peerConnection }))
-  await root.use({ apply(ctx) { registerSettingsBridge(ctx, { ...idlePublication }) } })
-  const catalog = async sessionId => {
-    const response = await fetch('http://127.0.0.1:' + root.webServer.port + SETTINGS_BRIDGE_PREFIX + BRIDGE_ENDPOINTS.toolCatalog,
-      { method: 'POST', body: JSON.stringify({ sessionId }) })
-    assert.equal(response.status, 200)
-    return (await response.json()).value
-  }
+  const read = await bridgeReader(root, BRIDGE_ENDPOINTS.toolCatalog)
+  const catalog = sessionId => read({ sessionId })
   assert.deepEqual(await catalog('absent'), { complete: false, tools: [] })
   const discovery = createDiscoveryRegistry()
   root.provide('promptToolDiscovery', discovery)

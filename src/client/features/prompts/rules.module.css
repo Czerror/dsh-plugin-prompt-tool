@@ -678,6 +678,22 @@ button.canvasSaveState:focus-visible { outline: 2px solid var(--pt-focus); outli
 .entryEditors > :not(.surfaceGroup), .entryEditors > .surfaceGroup:has(.surfaceEntry) { flex: 1 1 100%; }
 .toolLists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .catalogSearch { position: sticky; inset-block-start: 0; z-index: 1; padding-block: 6px; background: var(--dsw-alias-bg-layer-2); }
+.sectionTrigger { display: flex; gap: 6px; justify-content: space-between; text-align: start; }
+.sectionTrigger > span { min-inline-size: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sectionTrigger > svg { flex: none; color: var(--pt-muted); }
+.sectionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-inline-size: 0; }
+.sectionOption { display: grid; min-inline-size: 0; gap: 4px; }
+.sectionOption button { scroll-margin-block-start: 56px; }
+.sectionRow > .sectionName { justify-content: flex-start; text-align: start; min-block-size: 32px; }
+.sectionName { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sectionName[aria-pressed=true] { color: var(--pt-focus); background: var(--pt-hover); font-weight: 600; }
+.sectionName[aria-pressed=true]::before { content: '✓'; }
+.sectionPreview {
+  margin: 0 0 6px; padding: 10px; max-block-size: min(14rem, 30dvh);
+  overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere;
+  border-radius: var(--dsw-radius-sm, 8px); background: var(--dsw-alias-bg-layer-1); font: 12px/18px ui-monospace, monospace;
+}
+.sectionPreview:focus-visible { outline: 2px solid var(--pt-focus); outline-offset: -2px; }
 .catalogRow {
   --pt-segment: var(--dsw-alias-bg-layer-2);
   --pt-segment-shadow: 0 1px 2px var(--dsw-alias-border-l3);
