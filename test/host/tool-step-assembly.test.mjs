@@ -175,11 +175,19 @@ test('系统段预览保留替换前的原文，只向当前会话提供其已�
   } })
   await local
   const extra = { name: 'fixture-extra', text: 'ADDED' }
-  const edit = { id: 'edit', kind: 'assembly', target: { sections: { add: [extra], replace: [{ name, text: 'REPLACED' }] } } }
+  const step = { name: 'fixture-step', text: 'ORIGINAL', order: 1 }
+  const replace = [name, step.name].map(name => ({ name, text: 'REPLACED' }))
+  const edit = { id: 'edit', kind: 'assembly', target: { sections: { add: [extra], replace } } }
   runtime.replace([{ moduleId: 'example', rules: compileRules([{ id: 'rule', then: [edit] }]) }])
+  ctx.on('system-prompt/assemble', async (_initial, _context, next) => {
+    const result = await next()
+    return { ...result, sections: [...result.sections, step] }
+  }, { global: true })
   const assemble = () => agent.ctx.systemPrompt.assemble({ agent, scope: agent, session: agent.session })
   const { sections } = await assemble()
   assert.equal(sections.find(item => item.name === name)?.text, 'REPLACED')
+  assert.equal(sections.find(item => item.name === step.name)?.text, 'REPLACED')
+  assert.equal((await read({ sessionId, name: step.name })).section.text, step.text)
   const list = await read({})
   assert.ok(list.names.includes(name))
   assert.equal(list.section, undefined)

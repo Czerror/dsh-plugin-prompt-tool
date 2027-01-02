@@ -40,6 +40,7 @@ const admissionRoots = new WeakMap<object, boolean>()
 const presentationAuthors = new AsyncLocalStorage<Authors>()
 export const filteredSections = Symbol('filtered sections')
 export const sectionPreview = Symbol('system section preview')
+const beforeEdits = new WeakMap<AssembleContext, Section[]>()
 const fingerprint = (text: string) => createHash('sha256').update(text.trim()).digest('base64url')
 const encode = (values: readonly unknown[]) => Buffer.from(JSON.stringify(values)).toString('base64url')
 const compareName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -157,8 +158,12 @@ export function lastSystemSections(ctx: Context, session: Session) {
   return sectionPresentations.get(cordisRoot(ctx) ?? ctx)?.recent(session)
 }
 
-function sectionSources(registered: Section[], assembled: Section[]) {
-  const sources = new Map<string, string>()
+export function rememberSectionInputs(context: AssembleContext, sections: Section[]) {
+  if (context?.session && !beforeEdits.has(context)) beforeEdits.set(context, sections)
+}
+
+function sectionSources(registered: Section[], input: Section[] | undefined, assembled: Section[]) {
+  const sources = new Map<string, string | undefined>()
   let remaining = 512 * 1024
   function collect(entries: Section[]) {
     for (const section of entries) {
@@ -166,12 +171,16 @@ function sectionSources(registered: Section[], assembled: Section[]) {
       const name = authorSectionName(section)
       const text = section[added]?.originalText ?? section.text
       if (typeof name !== 'string' || typeof text !== 'string' || sources.has(name)) continue
-      if (name.length + text.length > remaining) continue
-      remaining -= name.length + text.length
-      sources.set(name, text)
+      if (name.length > remaining) continue
+      remaining -= name.length
+      // 原文过长时只保留名称，不能再用替换后的短文本填充原文。
+      const original = text.length <= remaining ? text : undefined
+      remaining -= original?.length ?? 0
+      sources.set(name, original)
     }
   }
   collect(registered)
+  if (input && input !== registered && input !== assembled) collect(input)
   if (assembled !== registered) collect(assembled)
   return sources
 }
@@ -359,7 +368,7 @@ function finalizeSections(assembly: Presentation, names: string[], previous: Ent
 
 function createRootSectionPresentation(ctx: Context) {
   const owners = new Set<Owner>()
-  let recent = new WeakMap<Session, Map<string, string>>()
+  let recent = new WeakMap<Session, ReturnType<typeof sectionSources>>()
   const invalidate = () => { recent = new WeakMap() }
   const warnOnce = createWarnOnce(ctx, 'prompt-tool sections')
   let stateRegistration: SessionStateRegistrationResult<Entry[]> | undefined
@@ -404,11 +413,16 @@ function createRootSectionPresentation(ctx: Context) {
     off = ctx.on('system-prompt/assemble', async (assembly, context, next) => {
       const session = context?.session
       const current = recent
-      const result = await next()
+      let result: PromptPresentation
+      let input: Section[] | undefined
+      try {
+        result = await next()
+        input = beforeEdits.get(context)
+      } finally { beforeEdits.delete(context) }
       if (!active) return result
       if (session && !context.signal?.aborted && Array.isArray(assembly?.sections) && Array.isArray(result?.sections)) {
         // 工具步骤限定的段只能在真实装配时取到，此时新增段仍保留作者名。
-        current.set(session, sectionSources(assembly.sections, result.sections))
+        current.set(session, sectionSources(assembly.sections, input, result.sections))
       }
       if (session !== undefined && stateHandlePromise === undefined) {
         const sessionData = getService<Context['sessionData']>(ctx, 'sessionData')

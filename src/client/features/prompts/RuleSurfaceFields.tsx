@@ -49,6 +49,7 @@ function Mode(props: { t: SurfaceProps['t']; label: string; value: string; optio
 
 function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace' | 'append'; sections?: boolean; toolDescription?: boolean; skillDescription?: boolean }): ReactNode {
   const { t, value } = props
+  const save = useContext(AutoSaveSelection)
   const key = props.entryKey ?? 'add'
   const label = props.sections ? t(`rules.section.${key}`) : t(key === 'replace' ? 'rules.surface.replaceEntries' : 'rules.surface.addEntries')
   const chooseSection = props.sections && key !== 'add'
@@ -93,13 +94,20 @@ function AddedEntries(props: SurfaceProps & { entryKey?: 'add' | 'replace' | 'ap
           value={String(entry.match ?? '')} onChange={event => update(index, { match: event.target.value })} /></FormField>}
       </>}
       <FormField label={t('rules.surface.entryText')} error={props.fields.get(textField(index))?.error}>
-        <textarea className={ui.configTextarea} aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
+        <textarea className={ui.configTextarea} data-entry-text="" aria-label={t('rules.surface.entryText')} rows={3} readOnly={props.disabled}
           value={String(entry.text ?? '')} onChange={event => {
             const text = event.currentTarget.value
             if (text) props.fields.delete(textField(index))
             update(index, { text })
           }} />
       </FormField>
+      {chooseSection && key === 'replace' && props.fields.has(textField(index)) && <Button variant="outline"
+        disabled={props.disabled || entry.match === ''} onClick={event => {
+          event.currentTarget.parentElement?.querySelector<HTMLTextAreaElement>('[data-entry-text]')?.focus({ preventScroll: true })
+          props.fields.delete(textField(index))
+          props.onDraft()
+          if (save) queueMicrotask(save)
+        }}>{t('rules.section.replaceEmpty')}</Button>}
     </div>)}
     {chooseSection ? <SystemSectionPicker t={t} sessionId={props.sessionId} label={label} disabled={props.disabled} onChange={add} />
       : <div><Button icon={!props.sections} aria-label={label} data-action-hint="" disabled={props.disabled} onClick={() => add('')}>
